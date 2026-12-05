@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/routine_repository.dart';
 import '../../domain/alarm_settings_model.dart';
+import '../../domain/calendar_schedule_calculator.dart';
 import '../../domain/category_item.dart';
 import '../../domain/habit_checkin_model.dart';
 import '../../domain/routine_model.dart';
@@ -70,20 +71,36 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
 
   Future<void> loadCheckins() async {
     final list = await LocalStorageService.loadCheckins();
+    if (!mounted) return;
     state = list;
   }
 
-  Future<bool> toggleCheckinToday(int routineId) async {
-    final isDone = await LocalStorageService.toggleCheckinToday(routineId);
+  Future<bool> toggleCheckinForDate(int routineId, DateTime date) async {
+    final today = CalendarScheduleCalculator.normalizeDate(DateTime.now());
+    final normalizedDate = CalendarScheduleCalculator.normalizeDate(date);
+    if (normalizedDate.isAfter(today)) {
+      return false;
+    }
+    final isDone = await LocalStorageService.toggleCheckinForDate(
+      routineId,
+      normalizedDate,
+    );
     await loadCheckins();
     return isDone;
   }
 
-  bool isCompletedToday(int routineId) {
-    final now = DateTime.now();
-    final todayKey = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    return state.any((c) => c.routineId == routineId && c.dateKey == todayKey && c.isCompleted);
+  Future<bool> toggleCheckinToday(int routineId) =>
+      toggleCheckinForDate(routineId, DateTime.now());
+
+  bool isCompletedOnDate(int routineId, DateTime date) {
+    final targetKey = CalendarScheduleCalculator.dateKey(date);
+    return state.any(
+      (c) => c.routineId == routineId && c.dateKey == targetKey && c.isCompleted,
+    );
   }
+
+  bool isCompletedToday(int routineId) =>
+      isCompletedOnDate(routineId, DateTime.now());
 
   HabitComplianceSummary getSummary(int routineId) {
     return HabitComplianceSummary.fromCheckins(
@@ -167,25 +184,64 @@ final habitCheckinProvider = StateNotifierProvider<HabitCheckinNotifier, List<Ha
   return HabitCheckinNotifier();
 });
 
+// Provedor de Histórico Diário de Tempo Foco ('YYYY-MM-DD' -> segundos)
+class FocusTimeHistoryNotifier extends StateNotifier<Map<String, int>> {
+  FocusTimeHistoryNotifier() : super(const {}) {
+    loadHistory();
+  }
+
+  Future<void> loadHistory() async {
+    final history = await LocalStorageService.loadAllFocusSeconds();
+    if (!mounted) return;
+    state = history;
+  }
+
+  void setSecondsForDate(DateTime date, int seconds) {
+    final key = CalendarScheduleCalculator.dateKey(date);
+    state = {
+      ...state,
+      key: seconds,
+    };
+  }
+
+  int getSecondsForDate(DateTime date) {
+    final key = CalendarScheduleCalculator.dateKey(date);
+    return state[key] ?? 0;
+  }
+}
+
+final focusTimeHistoryProvider =
+    StateNotifierProvider<FocusTimeHistoryNotifier, Map<String, int>>((ref) {
+  return FocusTimeHistoryNotifier();
+});
+
 // Provedor de Tempo Foco Diário
 class FocusTimeNotifier extends StateNotifier<int> {
-  FocusTimeNotifier() : super(0) {
+  final Ref? _ref;
+
+  FocusTimeNotifier([this._ref]) : super(0) {
     loadTodayFocus();
   }
 
   Future<void> loadTodayFocus() async {
     final seconds = await LocalStorageService.loadTodayFocusSeconds();
+    if (!mounted) return;
     state = seconds;
   }
 
   Future<void> addSeconds(int seconds) async {
     final updated = await LocalStorageService.addFocusSecondsToday(seconds);
+    if (!mounted) return;
     state = updated;
+    _ref?.read(focusTimeHistoryProvider.notifier).setSecondsForDate(
+          DateTime.now(),
+          updated,
+        );
   }
 }
 
 final focusTimeTodayProvider = StateNotifierProvider<FocusTimeNotifier, int>((ref) {
-  return FocusTimeNotifier();
+  return FocusTimeNotifier(ref);
 });
 
 // Provedor de Categorias Customizadas com Emojis

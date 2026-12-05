@@ -12,8 +12,15 @@ import '../../../../core/theme/theme_provider.dart';
 
 class CreateRoutineScreen extends ConsumerStatefulWidget {
   final RoutineModel? routineToEdit;
+  final DateTime? initialDate;
+  final RoutineType? initialType;
 
-  const CreateRoutineScreen({super.key, this.routineToEdit});
+  const CreateRoutineScreen({
+    super.key,
+    this.routineToEdit,
+    this.initialDate,
+    this.initialType,
+  });
 
   @override
   ConsumerState<CreateRoutineScreen> createState() => _CreateRoutineScreenState();
@@ -57,14 +64,26 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     } else {
       _titleController.text = '';
       _bodyController.text = '';
-      _selectedType = RoutineType.recurring;
+      _selectedType = widget.initialType ?? RoutineType.recurring;
       _selectedCategory = RoutineCategory.general;
       _customCategoryName = null;
       _customCategoryEmoji = null;
       _isAlarm = true;
       _selectedTime = TimeOfDay.now();
       _selectedWeekdays = [1, 2, 3, 4, 5]; // Seg a Sex padrão
-      _selectedPunctualDate = DateTime.now();
+      if (widget.initialDate != null) {
+        final normalizedDate = DateTime(
+          widget.initialDate!.year,
+          widget.initialDate!.month,
+          widget.initialDate!.day,
+        );
+        _selectedPunctualDate = normalizedDate;
+        if (!_selectedWeekdays.contains(normalizedDate.weekday)) {
+          _selectedWeekdays = [..._selectedWeekdays, normalizedDate.weekday]..sort();
+        }
+      } else {
+        _selectedPunctualDate = DateTime.now();
+      }
       _isOneShot = false;
       _intervalMinutes = 120;
     }
@@ -93,14 +112,27 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
   }
 
   Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final normalizedSelected = DateTime(
+      _selectedPunctualDate.year,
+      _selectedPunctualDate.month,
+      _selectedPunctualDate.day,
+    );
+    final firstDate = normalizedSelected.isBefore(today) ? normalizedSelected : today;
+    final defaultLastDate = DateTime(today.year + 2, today.month, today.day);
+    final lastDate = normalizedSelected.isAfter(defaultLastDate)
+        ? normalizedSelected
+        : defaultLastDate;
+
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedPunctualDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: normalizedSelected,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
-    if (picked != null) {
-      setState(() => _selectedPunctualDate = picked);
+    if (picked != null && mounted) {
+      setState(() => _selectedPunctualDate = DateTime(picked.year, picked.month, picked.day));
     }
   }
 
@@ -258,19 +290,33 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     }
 
     DateTime? punctualDate;
+    bool isPastPunctual = false;
     if (_selectedType == RoutineType.punctual) {
       final now = DateTime.now();
-      DateTime target = DateTime(
+      final today = DateTime(now.year, now.month, now.day);
+      final selectedDay = DateTime(
         _selectedPunctualDate.year,
         _selectedPunctualDate.month,
         _selectedPunctualDate.day,
+      );
+      DateTime target = DateTime(
+        selectedDay.year,
+        selectedDay.month,
+        selectedDay.day,
         _selectedTime.hour,
         _selectedTime.minute,
       );
       // Se selecionou para hoje mas o horário já passou, ajusta automaticamente para o dia seguinte
-      if (target.isBefore(now)) {
-        target = target.add(const Duration(days: 1));
+      if (selectedDay == today && target.isBefore(now)) {
+        target = DateTime(
+          selectedDay.year,
+          selectedDay.month,
+          selectedDay.day + 1,
+          _selectedTime.hour,
+          _selectedTime.minute,
+        );
       }
+      isPastPunctual = !target.isAfter(now);
       punctualDate = target;
     }
 
@@ -291,8 +337,8 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       punctualDate: punctualDate,
       skippedUntil: widget.routineToEdit?.skippedUntil,
       isAlarm: _isAlarm,
-      isOneShot: !_isAlarm && _selectedType == RoutineType.punctual ? _isOneShot : false,
-      isActive: widget.routineToEdit?.isActive ?? true,
+      isOneShot: !isPastPunctual && !_isAlarm && _selectedType == RoutineType.punctual ? _isOneShot : false,
+      isActive: isPastPunctual ? false : (widget.routineToEdit?.isActive ?? true),
       createdAt: widget.routineToEdit?.createdAt ?? DateTime.now(),
     );
 

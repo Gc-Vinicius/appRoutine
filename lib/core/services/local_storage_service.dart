@@ -253,16 +253,27 @@ class LocalStorageService {
     return filtered;
   }
 
-  /// Alterna o estado de conclusão do hábito hoje para a rotina informada.
-  /// Retorna `true` se foi marcado como concluído, ou `false` se foi desmarcado.
-  static Future<bool> toggleCheckinToday(int routineId) async {
-    final all = await loadCheckins();
+  /// Formata uma data no padrão `YYYY-MM-DD`.
+  static String _formatDateKey(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  /// Alterna o estado de conclusão do hábito em uma data específica (hoje ou passado).
+  /// Bloqueia datas futuras retornando `false` sem gravar em disco.
+  /// Retorna `true` se foi marcado como concluído, ou `false` se foi desmarcado/bloqueado.
+  static Future<bool> toggleCheckinForDate(int routineId, DateTime date) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final todayKey = '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    final normalizedDate = DateTime(date.year, date.month, date.day);
+
+    if (normalizedDate.isAfter(today)) {
+      return false;
+    }
+
+    final all = await loadCheckins();
+    final targetKey = _formatDateKey(normalizedDate);
 
     final existingIndex = all.indexWhere(
-      (c) => c.routineId == routineId && c.dateKey == todayKey,
+      (c) => c.routineId == routineId && c.dateKey == targetKey,
     );
 
     bool isNowCompleted = true;
@@ -287,7 +298,7 @@ class LocalStorageService {
       // Cria novo registro concluído
       all.add(HabitCheckinModel(
         routineId: routineId,
-        date: today,
+        date: normalizedDate,
         completedAt: now,
         isCompleted: true,
       ));
@@ -297,6 +308,11 @@ class LocalStorageService {
     await saveCheckins(all);
     return isNowCompleted;
   }
+
+  /// Alterna o estado de conclusão do hábito hoje para a rotina informada.
+  /// Retorna `true` se foi marcado como concluído, ou `false` se foi desmarcado.
+  static Future<bool> toggleCheckinToday(int routineId) =>
+      toggleCheckinForDate(routineId, DateTime.now());
 
   /// Obtém o sumário estatístico dos últimos 7 dias para a rotina
   static Future<HabitComplianceSummary> getComplianceSummary(int routineId) async {
@@ -310,6 +326,35 @@ class LocalStorageService {
   // ==========================================
   // TEMPO DE FOCO DIÁRIO (OFFLINE)
   // ==========================================
+
+  /// Carrega o histórico completo de tempo de foco por data (`YYYY-MM-DD` -> segundos)
+  static Future<Map<String, int>> loadAllFocusSeconds() async {
+    try {
+      final file = await _getFile(_focusTimeFileName);
+      if (!await file.exists()) {
+        return {};
+      }
+      final jsonString = await file.readAsString();
+      if (jsonString.trim().isEmpty) {
+        return {};
+      }
+      final decoded = jsonDecode(jsonString);
+      if (decoded is! Map<String, dynamic>) {
+        return {};
+      }
+      final Map<String, int> result = {};
+      for (final entry in decoded.entries) {
+        final value = entry.value;
+        if (value is num) {
+          result[entry.key] = value.toInt();
+        }
+      }
+      return result;
+    } catch (e) {
+      debugPrint('[LocalStorageService] Erro ao ler histórico de foco: $e');
+      return {};
+    }
+  }
 
   /// Carrega os segundos de foco acumulados na data de hoje
   static Future<int> loadTodayFocusSeconds() async {

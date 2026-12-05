@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/calendar_provider.dart';
 import '../providers/routine_provider.dart';
+import '../../domain/calendar_schedule_calculator.dart';
 import '../../domain/routine_model.dart';
 import '../widgets/routine_card.dart';
 import '../widgets/live_clock_widget.dart';
@@ -190,7 +192,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
               _buildHomeDashboard(palette, allRoutines, photoUrl),
               // Aba 1: Lista Completa de Rotinas (com relógio e filtros)
               _buildRoutinesTab(palette, filteredRoutines, activeFilter),
-              // Aba 2: Calendário (Roadmap • Em Breve)
+              // Aba 2: Calendário
               CalendarScreen(
                 onNavigateToHome: () => setState(() => _currentNavIndex = 0),
                 onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
@@ -212,6 +214,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
               currentIndex: _currentNavIndex,
               onIndexChanged: (index) => setState(() => _currentNavIndex = index),
               onAddPressed: () {
+                if (_currentNavIndex == 2) {
+                  final selected = ref.read(calendarSelectedDateProvider);
+                  final today = CalendarScheduleCalculator.normalizeDate(DateTime.now());
+                  final isSameDay = CalendarScheduleCalculator.isSameDay(selected, today);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CreateRoutineScreen(
+                        initialDate: selected,
+                        initialType: isSameDay ? null : RoutineType.punctual,
+                      ),
+                    ),
+                  );
+                  return;
+                }
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const CreateRoutineScreen()),

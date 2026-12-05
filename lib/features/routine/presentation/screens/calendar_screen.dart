@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_provider.dart';
+import '../../domain/calendar_models.dart';
+import '../../domain/calendar_schedule_calculator.dart';
+import '../../domain/routine_model.dart';
+import '../providers/calendar_provider.dart';
+import '../providers/routine_provider.dart';
+import '../widgets/calendar/calendar_day_agenda.dart';
+import '../widgets/calendar/calendar_header.dart';
+import '../widgets/calendar/calendar_month_grid.dart';
+import '../widgets/calendar/calendar_monthly_metrics_card.dart';
+import '../widgets/calendar/calendar_reschedule_sheet.dart';
+import '../widgets/calendar/calendar_week_strip.dart';
+import '../widgets/habit_history_sheet.dart';
+import 'create_routine_screen.dart';
 
 class CalendarScreen extends ConsumerWidget {
   final VoidCallback? onNavigateToHome;
@@ -16,277 +29,173 @@ class CalendarScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(currentPaletteProvider);
-    final now = DateTime.now();
+    final selectedDate = ref.watch(calendarSelectedDateProvider);
+    final focusedMonth = ref.watch(calendarFocusedMonthProvider);
+    final viewMode = ref.watch(calendarViewModeProvider);
+    final monthSummary = ref.watch(calendarMonthSummaryProvider);
+    final dayEntries = ref.watch(calendarSelectedDayEntriesProvider);
+    final dayFocusSeconds = ref.watch(calendarSelectedDayFocusSecondsProvider);
 
-    const months = [
-      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-    ];
-    final monthName = months[now.month - 1];
+    // Observa check-ins para recalcular streaks reativamente
+    ref.watch(habitCheckinProvider);
+    final checkinNotifier = ref.read(habitCheckinProvider.notifier);
+    final currentStreak = checkinNotifier.getOverallCurrentStreak();
+    final recordStreak = checkinNotifier.getOverallRecordStreak();
+
+    final today = CalendarScheduleCalculator.normalizeDate(DateTime.now());
+    final isSelectedToday =
+        CalendarScheduleCalculator.isSameDay(selectedDate, today);
+    final isFocusedCurrentMonth =
+        focusedMonth.year == today.year && focusedMonth.month == today.month;
+    final showTodayButton = !isSelectedToday || !isFocusedCurrentMonth;
+
+    void selectDate(DateTime rawDate) {
+      final normalized = CalendarScheduleCalculator.normalizeDate(rawDate);
+      ref.read(calendarSelectedDateProvider.notifier).state = normalized;
+      if (normalized.year != focusedMonth.year ||
+          normalized.month != focusedMonth.month) {
+        ref.read(calendarFocusedMonthProvider.notifier).state =
+            DateTime(normalized.year, normalized.month, 1);
+      }
+    }
+
+    void goToToday() {
+      ref.read(calendarSelectedDateProvider.notifier).state = today;
+      ref.read(calendarFocusedMonthProvider.notifier).state =
+          DateTime(today.year, today.month, 1);
+    }
+
+    void shiftMonth(int deltaMonths) {
+      final nextMonth = DateTime(
+        focusedMonth.year,
+        focusedMonth.month + deltaMonths,
+        1,
+      );
+      ref.read(calendarFocusedMonthProvider.notifier).state = nextMonth;
+    }
+
+    void shiftWeek(int deltaDays) {
+      final target = DateTime(
+        selectedDate.year,
+        selectedDate.month,
+        selectedDate.day + deltaDays,
+      );
+      selectDate(target);
+    }
+
+    void openCreateForSelectedDate() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CreateRoutineScreen(
+            initialDate: selectedDate,
+            initialType: isSelectedToday ? null : RoutineType.punctual,
+          ),
+        ),
+      );
+    }
+
+    Future<void> handleToggleCheckin(CalendarRoutineEntry entry) async {
+      final normalizedEntryDate =
+          CalendarScheduleCalculator.normalizeDate(entry.date);
+      if (normalizedEntryDate.isAfter(today)) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Check-in disponível apenas a partir do dia agendado.',
+              ),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        return;
+      }
+
+      final routineId = entry.routine.id;
+      if (routineId == null) return;
+
+      HapticFeedback.lightImpact();
+      await ref
+          .read(habitCheckinProvider.notifier)
+          .toggleCheckinForDate(routineId, normalizedEntryDate);
+    }
 
     return Scaffold(
       backgroundColor: palette.background,
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 112),
           children: [
-            // Header
-            Row(
-              children: [
-                if (onMenuPressed != null) ...[
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: palette.surfaceVariant,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: palette.border.withValues(alpha: 0.6)),
-                    ),
-                    child: IconButton(
-                      icon: Icon(Icons.menu_rounded, color: palette.textPrimary, size: 22),
-                      padding: EdgeInsets.zero,
-                      tooltip: 'Menu',
-                      onPressed: onMenuPressed,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Calendário',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: palette.textPrimary,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$monthName ${now.year}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: palette.textMuted,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: palette.primary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: palette.primary.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_awesome, size: 13, color: palette.primary),
-                      const SizedBox(width: 5),
-                      Text(
-                        'EM BREVE',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: palette.primary,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            CalendarHeader(
+              palette: palette,
+              focusedMonth: focusedMonth,
+              showTodayButton: showTodayButton,
+              viewMode: viewMode,
+              onMenuPressed: onMenuPressed,
+              onTodayPressed: goToToday,
+              onViewModeChanged: (mode) {
+                ref.read(calendarViewModeProvider.notifier).state = mode;
+                if (mode == CalendarViewMode.week) {
+                  ref.read(calendarFocusedMonthProvider.notifier).state =
+                      DateTime(selectedDate.year, selectedDate.month, 1);
+                }
+              },
+            ),
+            const SizedBox(height: 16),
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 220),
+              crossFadeState: viewMode == CalendarViewMode.month
+                  ? CrossFadeState.showFirst
+                  : CrossFadeState.showSecond,
+              firstChild: CalendarMonthGrid(
+                palette: palette,
+                focusedMonth: focusedMonth,
+                selectedDate: selectedDate,
+                monthSummary: monthSummary,
+                onSelectDate: selectDate,
+                onPreviousMonth: () => shiftMonth(-1),
+                onNextMonth: () => shiftMonth(1),
+              ),
+              secondChild: CalendarWeekStrip(
+                palette: palette,
+                selectedDate: selectedDate,
+                daySummaries: monthSummary.daysByKey,
+                onSelectDate: selectDate,
+                onPreviousWeek: () => shiftWeek(-7),
+                onNextWeek: () => shiftWeek(7),
+              ),
+            ),
+            const SizedBox(height: 16),
+            CalendarMonthlyMetricsCard(
+              palette: palette,
+              monthSummary: monthSummary,
+              currentStreak: currentStreak,
+              recordStreak: recordStreak,
             ),
             const SizedBox(height: 20),
-
-            // Card Ilustrativo de Visualização de Calendário
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: palette.border),
-              ),
-              child: Column(
-                children: [
-                  // Cabeçalho dos dias da semana
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _WeekHeader('S'),
-                      _WeekHeader('T'),
-                      _WeekHeader('Q'),
-                      _WeekHeader('Q'),
-                      _WeekHeader('S'),
-                      _WeekHeader('S'),
-                      _WeekHeader('D'),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Divider(height: 1),
-                  const SizedBox(height: 14),
-
-                  // Miniatura visual da semana atual
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: List.generate(7, (index) {
-                      final dayNum = (now.day - (now.weekday - 1) + index);
-                      final isToday = index == (now.weekday - 1);
-                      return Container(
-                        width: 38,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: isToday ? palette.primary : palette.surfaceVariant,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isToday ? palette.primary : palette.border.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              dayNum > 0 ? '$dayNum' : '',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: isToday ? palette.onPrimary : palette.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isToday
-                                    ? palette.onPrimary
-                                    : (index < now.weekday
-                                        ? const Color(0xFF10B981)
-                                        : palette.textMuted.withValues(alpha: 0.4)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Banner Informativo do Roadmap
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: palette.surfaceVariant,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: palette.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: palette.primary.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.calendar_month_rounded, color: palette.primary, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Gestão Visual no Calendário',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Próxima funcionalidade em desenvolvimento',
-                              style: TextStyle(fontSize: 11, color: palette.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Em breve, você poderá visualizar todas as suas rotinas, hábitos e alarmes em um calendário mensal completo:',
-                    style: TextStyle(fontSize: 12, color: palette.textMuted, height: 1.4),
-                  ),
-                  const SizedBox(height: 14),
-                  _buildFeatureBullet(palette, Icons.check_circle_outline, 'Heatmap de consistência diária e streaks'),
-                  const SizedBox(height: 8),
-                  _buildFeatureBullet(palette, Icons.date_range_outlined, 'Visão semanal e mensal de compromissos'),
-                  const SizedBox(height: 8),
-                  _buildFeatureBullet(palette, Icons.drag_indicator, 'Reagendamento rápido de rotinas por data'),
-                  const SizedBox(height: 20),
-                  if (onNavigateToHome != null)
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: palette.primary,
-                          side: BorderSide(color: palette.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        onPressed: onNavigateToHome,
-                        icon: const Icon(Icons.arrow_back, size: 16),
-                        label: const Text('Voltar para o Início', style: TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                ],
-              ),
+            CalendarDayAgenda(
+              palette: palette,
+              selectedDate: selectedDate,
+              entries: dayEntries,
+              focusSeconds: dayFocusSeconds,
+              onToggleCheckin: handleToggleCheckin,
+              onOpenActions: (entry) {
+                CalendarRescheduleSheet.show(
+                  context,
+                  routine: entry.routine,
+                  referenceDate: entry.date,
+                );
+              },
+              onCreateRoutine: openCreateForSelectedDate,
+              onOpenHistory: (RoutineModel routine) {
+                HabitHistorySheet.show(context, routine: routine);
+              },
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildFeatureBullet(AppPaletteData palette, IconData icon, String text) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: palette.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(fontSize: 12, color: palette.textPrimary, fontWeight: FontWeight.w500),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WeekHeader extends StatelessWidget {
-  final String label;
-  const _WeekHeader(this.label);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
     );
   }
 }

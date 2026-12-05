@@ -153,11 +153,26 @@ class LocalRoutineRepository implements RoutineRepository {
         }
       }
 
-      final updated = routine.copyWith(skippedUntil: newSkippedUntil);
+      final updated = routine.copyWith(
+        skippedUntil: newSkippedUntil,
+        clearSkippedUntil: newSkippedUntil == null,
+      );
       _cachedRoutines[index] = updated;
 
-      if (updated.isActive && !updated.isCurrentlySkipped) {
-        _scheduleRoutineAlarm(updated);
+      if (updated.isActive) {
+        if (!updated.isCurrentlySkipped) {
+          _scheduleRoutineAlarm(updated);
+        } else {
+          final nextAfterSkip = updated.nextOccurrence;
+          if (nextAfterSkip != null) {
+            _alarmScheduler.scheduleExactAlarm(
+              routine: updated,
+              targetTime: nextAfterSkip,
+            );
+          } else if (updated.id != null) {
+            await _alarmScheduler.cancelAlarm(updated.id!);
+          }
+        }
       }
 
       await LocalStorageService.saveRoutines(_cachedRoutines);
@@ -203,10 +218,14 @@ class LocalRoutineRepository implements RoutineRepository {
 
     DateTime? targetTime = routine.nextOccurrence;
     if (targetTime == null) {
+      if (routine.type == RoutineType.punctual) {
+        _alarmScheduler.cancelAlarm(routine.id!);
+        return;
+      }
       final now = DateTime.now();
       targetTime = DateTime(now.year, now.month, now.day, routine.hour, routine.minute);
       if (targetTime.isBefore(now)) {
-        targetTime = targetTime.add(const Duration(days: 1));
+        targetTime = DateTime(now.year, now.month, now.day + 1, routine.hour, routine.minute);
       }
     }
 
