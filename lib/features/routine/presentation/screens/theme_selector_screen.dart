@@ -14,6 +14,10 @@ class ThemeSelectorScreen extends ConsumerWidget {
     // Escuta reativamente a paleta atual
     final activePalette = ref.watch(currentPaletteProvider);
     const allThemes = AppPalettes.allPalettes;
+    final appBarActionColor = activePalette.isDark &&
+            activePalette.primary.computeLuminance() < 0.22
+        ? activePalette.textPrimary
+        : activePalette.primary;
 
     return Scaffold(
       appBar: AppBar(
@@ -26,7 +30,7 @@ class ThemeSelectorScreen extends ConsumerWidget {
               child: Text(
                 'Concluir',
                 style: TextStyle(
-                  color: activePalette.primary,
+                  color: appBarActionColor,
                   fontWeight: FontWeight.bold,
                   fontSize: 15,
                 ),
@@ -41,7 +45,7 @@ class ThemeSelectorScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Escolha a identidade visual do aplicativo. São 10 paletas oficiais inspiradas no "cores.md" com contraste calibrado.',
+              'Escolha a identidade visual do aplicativo. São 10 paletas oficiais com contraste calibrado.',
               style: TextStyle(fontSize: 11.5, color: activePalette.textMuted),
             ),
             const SizedBox(height: 16),
@@ -65,15 +69,22 @@ class ThemeSelectorScreen extends ConsumerWidget {
 
             const SizedBox(height: 12),
             if (!isEmbedded && Navigator.canPop(context)) ...[
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Confirmar e Concluir'),
+              SafeArea(
+                top: false,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Confirmar e Concluir'),
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
             ],
             Center(
               child: Text(
-                'A preferência de tema é persistida localmente (RF07).',
+                'A preferência de tema é salva automaticamente neste dispositivo.',
                 style: TextStyle(fontSize: 10, color: activePalette.textMuted),
               ),
             ),

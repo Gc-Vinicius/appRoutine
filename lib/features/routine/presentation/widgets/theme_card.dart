@@ -20,18 +20,14 @@ class ThemeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onSelect,
+    return Semantics(
+      selected: isSelected,
+      button: true,
+      label: palette.name,
       child: Container(
         margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: palette.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? palette.primary : palette.border,
-            width: isSelected ? 2 : 1,
-          ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
@@ -42,49 +38,72 @@ class ThemeCard extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Topo do Card: Badge Conceito + Radio
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: palette.badgeBg,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    palette.concept.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.bold,
-                      color: palette.badgeText,
-                    ),
-                  ),
-                ),
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isSelected ? palette.primary : Colors.transparent,
-                    border: Border.all(
-                      color: isSelected ? palette.primary : palette.border,
-                      width: 2,
-                    ),
-                  ),
-                  child: isSelected
-                      ? Icon(
-                          Icons.check,
-                          size: 14,
-                          color: palette.onPrimary,
-                        )
-                      : null,
-                ),
-              ],
+        child: Material(
+          color: palette.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: isSelected ? palette.primary : palette.border,
+              width: isSelected ? 2 : 1,
             ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onSelect,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Topo do Card: Badge Conceito + Radio
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: palette.badgeBg,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: palette.border.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Text(
+                            palette.concept.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              color: palette.badgeText,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isSelected ? palette.primary : Colors.transparent,
+                          border: Border.all(
+                            color: isSelected ? palette.primary : palette.border,
+                            width: 2,
+                          ),
+                        ),
+                        child: isSelected
+                            ? Icon(
+                                Icons.check,
+                                size: 14,
+                                color: palette.onPrimary,
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
             const SizedBox(height: 8),
 
             // Título da Paleta
@@ -182,7 +201,10 @@ class ThemeCard extends StatelessWidget {
                 ],
               ),
             ),
-          ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -168,8 +168,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final rawName = profile?.nome;
     final userName = (rawName != null && rawName.isNotEmpty)
         ? rawName
-        : (user?.userMetadata?['name'] as String? ?? user?.email?.split('@').first ?? 'Vinicius');
-    final userInitial = userName.isNotEmpty ? userName[0].toUpperCase() : 'V';
+        : (user?.userMetadata?['name'] as String? ?? user?.email?.split('@').first ?? '');
+    final userInitial = userName.isNotEmpty ? userName[0].toUpperCase() : 'U';
     final photoUrl = profile?.fotoUrl ?? user?.userMetadata?['avatar_url'] as String?;
     final userEmail = user?.email;
 
@@ -248,7 +248,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final todayRoutines = _getTodayRoutines(allRoutines);
     final nextRoutine = _getNextRoutine(allRoutines);
 
-    final checkinNotifier = ref.watch(habitCheckinProvider.notifier);
+    ref.watch(habitCheckinProvider);
+    final checkinNotifier = ref.read(habitCheckinProvider.notifier);
     final completedCount = todayRoutines.where((r) => checkinNotifier.isCompletedToday(r.id ?? 0)).length;
     final totalCount = todayRoutines.length;
 
@@ -257,8 +258,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final rawName = profile?.nome;
     final userName = (rawName != null && rawName.isNotEmpty)
         ? rawName
-        : (user?.userMetadata?['name'] as String? ?? user?.email?.split('@').first ?? 'Vinicius');
-    final userInitial = userName.isNotEmpty ? userName[0].toUpperCase() : 'V';
+        : (user?.userMetadata?['name'] as String? ?? user?.email?.split('@').first ?? '');
+    final userInitial = userName.isNotEmpty ? userName[0].toUpperCase() : 'U';
 
     final streak = checkinNotifier.getOverallCurrentStreak();
     final recordStreak = checkinNotifier.getOverallRecordStreak();
@@ -292,25 +293,36 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
 
           // Banner de Alerta de Permissões (se necessário)
           if (hasWarning)
-            Container(
-              margin: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Material(
                 color: Colors.amber.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.alarm_off, color: Colors.amber, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Permissões de alarme pendentes. Toque no sino para ativar.',
-                      style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                child: InkWell(
+                  onTap: () => setState(() => _currentNavIndex = 3),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.alarm_off, color: Colors.amber, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Permissões de alarme pendentes. Toque para ativar.',
+                            style: TextStyle(fontSize: 11, color: palette.textPrimary),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(Icons.chevron_right_rounded, color: palette.textMuted, size: 18),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
 
@@ -390,7 +402,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Olá, $userName',
+                  userName.isNotEmpty ? 'Olá, $userName' : 'Olá!',
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
@@ -431,6 +443,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                   padding: EdgeInsets.zero,
                   tooltip: 'Notificações',
                   onPressed: () {
+                    if (hasPermissionWarning) {
+                      setState(() => _currentNavIndex = 3);
+                      return;
+                    }
                     ScaffoldMessenger.of(context).hideCurrentSnackBar();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -653,13 +669,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  'Rotinas & Alarmes',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: palette.textPrimary,
-                    letterSpacing: -0.5,
+                Expanded(
+                  child: Text(
+                    'Rotinas & Alarmes',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
+                      letterSpacing: -0.5,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
@@ -762,6 +782,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                     backgroundImage: (photoUrl != null && photoUrl.isNotEmpty)
                         ? NetworkImage(photoUrl)
                         : null,
+                    onBackgroundImageError: (photoUrl != null && photoUrl.isNotEmpty)
+                        ? (_, __) {}
+                        : null,
                     child: (photoUrl == null || photoUrl.isEmpty)
                         ? Text(
                             userInitial,
@@ -779,7 +802,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          userName,
+                          userName.isNotEmpty ? userName : 'Usuário',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -867,7 +890,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                   _buildDrawerItem(
                     palette: palette,
                     icon: Icons.calendar_month_rounded,
-                    title: 'Calendário (Roadmap)',
+                    title: 'Calendário',
                     isSelected: _currentNavIndex == 2,
                     onTap: () {
                       Navigator.pop(context);

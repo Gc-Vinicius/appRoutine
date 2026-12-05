@@ -29,17 +29,37 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _calculateCycles() {
+  List<Map<String, dynamic>> _calculateCycles(bool isDark) {
     final now = DateTime.now();
     const cycleMinutes = 90;
     const latencyMinutes = 15; // Média para adormecer
 
     // Ciclos: 6 (9h), 5 (7h30), 4 (6h), 3 (4h30)
     final cycleConfigs = [
-      {'cycles': 6, 'duration': '9h de sono', 'label': 'Excelente 🌟', 'color': Colors.green},
-      {'cycles': 5, 'duration': '7h 30min', 'label': 'Recomendado 👍', 'color': Colors.teal},
-      {'cycles': 4, 'duration': '6h de sono', 'label': 'Razoável ⚡', 'color': Colors.orange},
-      {'cycles': 3, 'duration': '4h 30min', 'label': 'Ciclo Mínimo 💤', 'color': Colors.deepOrangeAccent},
+      {
+        'cycles': 6,
+        'duration': '9h de sono',
+        'label': 'Excelente 🌟',
+        'color': isDark ? Colors.green.shade400 : Colors.green.shade800,
+      },
+      {
+        'cycles': 5,
+        'duration': '7h 30min',
+        'label': 'Recomendado 👍',
+        'color': isDark ? Colors.teal.shade300 : Colors.teal.shade800,
+      },
+      {
+        'cycles': 4,
+        'duration': '6h de sono',
+        'label': 'Razoável ⚡',
+        'color': isDark ? Colors.orange.shade400 : Colors.orange.shade900,
+      },
+      {
+        'cycles': 3,
+        'duration': '4h 30min',
+        'label': 'Ciclo Mínimo 💤',
+        'color': isDark ? Colors.deepOrange.shade300 : Colors.deepOrange.shade900,
+      },
     ];
 
     final List<Map<String, dynamic>> results = [];
@@ -60,6 +80,7 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
         final bedDateTime = wakeDateTime.subtract(Duration(minutes: totalSleepMinutes));
 
         results.add({
+          'targetDateTime': bedDateTime,
           'time': TimeOfDay(hour: bedDateTime.hour, minute: bedDateTime.minute),
           'timeStr': '${bedDateTime.hour.toString().padLeft(2, '0')}:${bedDateTime.minute.toString().padLeft(2, '0')}',
           'cycles': cycles,
@@ -78,6 +99,7 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
         final wakeDateTime = sleepStart.add(Duration(minutes: cycles * cycleMinutes));
 
         results.add({
+          'targetDateTime': wakeDateTime,
           'time': TimeOfDay(hour: wakeDateTime.hour, minute: wakeDateTime.minute),
           'timeStr': '${wakeDateTime.hour.toString().padLeft(2, '0')}:${wakeDateTime.minute.toString().padLeft(2, '0')}',
           'cycles': cycles,
@@ -92,21 +114,36 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
     return results;
   }
 
-  void _createAlarmFor(TimeOfDay targetTime, String label) {
+  void _createRoutineFor(DateTime targetDateTime, int cycles) {
+    final draft = _modeIndex == 0
+        ? RoutineModel(
+            title: 'Hora de Dormir',
+            body: 'Deitar agora para $cycles ciclos de sono',
+            type: RoutineType.recurring,
+            category: RoutineCategory.general,
+            hour: targetDateTime.hour,
+            minute: targetDateTime.minute,
+            weekdays: const [1, 2, 3, 4, 5, 6, 7],
+            isAlarm: false,
+            createdAt: DateTime.now(),
+          )
+        : RoutineModel(
+            title: 'Despertar ($cycles ciclos)',
+            body: 'Acordar apos $cycles ciclos de sono',
+            type: RoutineType.punctual,
+            category: RoutineCategory.general,
+            hour: targetDateTime.hour,
+            minute: targetDateTime.minute,
+            punctualDate: targetDateTime,
+            isAlarm: true,
+            createdAt: DateTime.now(),
+          );
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => CreateRoutineScreen(
-          routineToEdit: RoutineModel(
-            title: 'Despertar Ciclo Sono',
-            body: 'Despertar ideal ($label)',
-            type: RoutineType.recurring,
-            category: RoutineCategory.general,
-            hour: targetTime.hour,
-            minute: targetTime.minute,
-            weekdays: const [1, 2, 3, 4, 5],
-            createdAt: DateTime.now(),
-          ),
+          routineToEdit: draft,
         ),
       ),
     );
@@ -115,7 +152,7 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(currentPaletteProvider);
-    final cycles = _calculateCycles();
+    final cycles = _calculateCycles(palette.isDark);
 
     return Scaffold(
       appBar: AppBar(
@@ -245,24 +282,30 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
                     border: Border.all(color: palette.border),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Horário Desejado para Despertar',
-                              style: TextStyle(fontSize: 11, color: palette.textMuted)),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${_wakeUpTime.hour.toString().padLeft(2, '0')}:${_wakeUpTime.minute.toString().padLeft(2, '0')}',
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                              color: palette.textPrimary,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Horário Desejado para Despertar',
+                              style: TextStyle(fontSize: 11, color: palette.textMuted),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Text(
+                              '${_wakeUpTime.hour.toString().padLeft(2, '0')}:${_wakeUpTime.minute.toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 12),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
@@ -309,7 +352,8 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
               final duration = item['duration'] as String;
               final label = item['label'] as String;
               final description = item['description'] as String;
-              final targetTime = item['time'] as TimeOfDay;
+              final targetDateTime = item['targetDateTime'] as DateTime;
+              final cycleCount = item['cycles'] as int;
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
@@ -334,7 +378,10 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 timeStr,
@@ -344,7 +391,6 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
                                   color: palette.textPrimary,
                                 ),
                               ),
-                              const SizedBox(width: 10),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
@@ -371,9 +417,16 @@ class _SleepCalculatorScreenState extends ConsumerState<SleepCalculatorScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: Icon(Icons.alarm_add_outlined, color: palette.primary),
-                      tooltip: 'Criar Alarme',
-                      onPressed: () => _createAlarmFor(targetTime, label),
+                      icon: Icon(
+                        _modeIndex == 0
+                            ? Icons.notifications_active_outlined
+                            : Icons.alarm_add_outlined,
+                        color: palette.primary,
+                      ),
+                      tooltip: _modeIndex == 0
+                          ? 'Criar Lembrete de Dormir'
+                          : 'Criar Alarme de Despertar',
+                      onPressed: () => _createRoutineFor(targetDateTime, cycleCount),
                     ),
                   ],
                 ),

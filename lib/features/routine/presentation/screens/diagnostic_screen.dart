@@ -38,59 +38,14 @@ class DiagnosticScreen extends ConsumerWidget {
             : null,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, isEmbedded ? 112 : 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildCloudAccountCard(context, ref, palette),
 
-            // Hero Status Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: palette.border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: palette.primary,
-                    ),
-                    child: Icon(
-                      Icons.check,
-                      color: palette.onPrimary,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Sistema de Alarmes & Wearable',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Configure as permissões para o alarme furar o Doze Mode e vibrar no seu pulso.',
-                          style: TextStyle(fontSize: 11, color: palette.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            // Hero Status Card (dinâmico conforme permissões)
+            _buildHeroStatusCard(palette, permAsync),
             const SizedBox(height: 24),
 
             // SEÇÃO: EXPERIÊNCIA DE DESPERTAR & SONECA (MOBILE)
@@ -155,27 +110,26 @@ class DiagnosticScreen extends ConsumerWidget {
                     style: TextStyle(fontSize: 11, color: palette.textSecondary),
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [5, 10, 15].map((mins) {
                       final isSelected = alarmSettings.snoozeDurationMinutes == mins;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
-                        child: ChoiceChip(
-                          label: Text('$mins min${mins == 10 ? ' (Padrão)' : ''}'),
-                          selected: isSelected,
-                          onSelected: (_) {
-                            ref.read(alarmSettingsProvider.notifier).updateSnoozeDuration(mins);
-                          },
-                          selectedColor: palette.primary,
-                          labelStyle: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? palette.onPrimary : palette.textPrimary,
-                          ),
-                          backgroundColor: palette.surfaceVariant,
-                          side: BorderSide(
-                            color: isSelected ? palette.primary : palette.border,
-                          ),
+                      return ChoiceChip(
+                        label: Text('$mins min${mins == 10 ? ' (Padrão)' : ''}'),
+                        selected: isSelected,
+                        onSelected: (_) {
+                          ref.read(alarmSettingsProvider.notifier).updateSnoozeDuration(mins);
+                        },
+                        selectedColor: palette.primary,
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isSelected ? palette.onPrimary : palette.textPrimary,
+                        ),
+                        backgroundColor: palette.surfaceVariant,
+                        side: BorderSide(
+                          color: isSelected ? palette.primary : palette.border,
                         ),
                       );
                     }).toList(),
@@ -197,27 +151,26 @@ class DiagnosticScreen extends ConsumerWidget {
                     style: TextStyle(fontSize: 11, color: palette.textSecondary),
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [1, 2, 3, 5].map((count) {
                       final isSelected = alarmSettings.maxSnoozeCount == count;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8.0),
-                        child: ChoiceChip(
-                          label: Text('${count}x${count == 3 ? ' (Padrão)' : ''}'),
-                          selected: isSelected,
-                          onSelected: (_) {
-                            ref.read(alarmSettingsProvider.notifier).updateMaxSnoozeCount(count);
-                          },
-                          selectedColor: palette.primary,
-                          labelStyle: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSelected ? palette.onPrimary : palette.textPrimary,
-                          ),
-                          backgroundColor: palette.surfaceVariant,
-                          side: BorderSide(
-                            color: isSelected ? palette.primary : palette.border,
-                          ),
+                      return ChoiceChip(
+                        label: Text('${count}x${count == 3 ? ' (Padrão)' : ''}'),
+                        selected: isSelected,
+                        onSelected: (_) {
+                          ref.read(alarmSettingsProvider.notifier).updateMaxSnoozeCount(count);
+                        },
+                        selectedColor: palette.primary,
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isSelected ? palette.onPrimary : palette.textPrimary,
+                        ),
+                        backgroundColor: palette.surfaceVariant,
+                        side: BorderSide(
+                          color: isSelected ? palette.primary : palette.border,
                         ),
                       );
                     }).toList(),
@@ -233,6 +186,7 @@ class DiagnosticScreen extends ConsumerWidget {
                           context,
                           MaterialPageRoute(
                             builder: (_) => AlarmRingingScreen(
+                              isPreview: true,
                               routine: RoutineModel(
                                 id: 99999,
                                 title: 'Despertar Matinal ☀️',
@@ -406,21 +360,24 @@ class DiagnosticScreen extends ConsumerWidget {
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: Text('Fila de Alarmes no Android (${list.length})'),
-                        content: SizedBox(
-                          width: double.maxFinite,
-                          child: list.isEmpty
-                              ? const Text('Nenhum alarme pendente agendado no sistema operacional no momento.')
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  itemCount: list.length,
-                                  itemBuilder: (_, i) => ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    dense: true,
-                                    leading: const Icon(Icons.alarm, size: 20),
-                                    title: Text(list[i].title ?? 'Sem título', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                    subtitle: Text(list[i].body ?? '', style: const TextStyle(fontSize: 11)),
+                        content: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 360),
+                          child: SizedBox(
+                            width: double.maxFinite,
+                            child: list.isEmpty
+                                ? const Text('Nenhum alarme pendente agendado no sistema operacional no momento.')
+                                : ListView.builder(
+                                    shrinkWrap: true,
+                                    itemCount: list.length,
+                                    itemBuilder: (_, i) => ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      dense: true,
+                                      leading: const Icon(Icons.alarm, size: 20),
+                                      title: Text(list[i].title ?? 'Sem título', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      subtitle: Text(list[i].body ?? '', style: const TextStyle(fontSize: 11)),
+                                    ),
                                   ),
-                                ),
+                          ),
                         ),
                         actions: [
                           TextButton(
@@ -436,7 +393,171 @@ class DiagnosticScreen extends ConsumerWidget {
                 label: const Text('Verificar Fila de Alarmes no Android'),
               ),
             ),
-            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroStatusCard(
+    dynamic palette,
+    AsyncValue<SystemPermissionStatus> permAsync,
+  ) {
+    final warningColor =
+        palette.isDark ? Colors.amberAccent : Colors.amber.shade800;
+
+    return permAsync.when(
+      data: (perms) {
+        final isAllGranted = perms.isAllGranted;
+        final pendingCount = 3 - perms.grantedCount;
+        final badgeBg = isAllGranted
+            ? palette.primary
+            : warningColor.withValues(alpha: 0.16);
+        final iconColor = isAllGranted ? palette.onPrimary : warningColor;
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isAllGranted
+                  ? palette.border
+                  : warningColor.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: badgeBg,
+                ),
+                child: Icon(
+                  isAllGranted ? Icons.check : Icons.warning_amber_rounded,
+                  color: iconColor,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAllGranted
+                          ? 'Sistema de Alarmes & Wearable'
+                          : '$pendingCount ${pendingCount == 1 ? 'permissão pendente' : 'permissões pendentes'}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      isAllGranted
+                          ? 'Todas as permissões essenciais estão ativas para o alarme furar o Doze Mode e vibrar no seu pulso.'
+                          : 'Ative as permissões pendentes abaixo para garantir disparos exatos e vibração no seu pulso.',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+      loading: () => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: palette.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: palette.surfaceVariant,
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(11),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sistema de Alarmes & Wearable',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Verificando permissões do sistema...',
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      error: (_, __) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: warningColor.withValues(alpha: 0.45)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: warningColor.withValues(alpha: 0.16),
+              ),
+              child: Icon(
+                Icons.warning_amber_rounded,
+                color: warningColor,
+                size: 26,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sistema de Alarmes & Wearable',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Não foi possível verificar as permissões do sistema.',
+                    style: TextStyle(fontSize: 11, color: palette.textMuted),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -450,6 +571,9 @@ class DiagnosticScreen extends ConsumerWidget {
     required bool isGranted,
     required VoidCallback onRequest,
   }) {
+    final warningColor =
+        palette.isDark ? Colors.orangeAccent : Colors.orange.shade800;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
@@ -457,7 +581,9 @@ class DiagnosticScreen extends ConsumerWidget {
         color: palette.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isGranted ? Colors.green.withValues(alpha: 0.3) : Colors.orange.withValues(alpha: 0.4),
+          color: isGranted
+              ? Colors.green.withValues(alpha: 0.3)
+              : warningColor.withValues(alpha: 0.4),
           width: 1,
         ),
       ),
@@ -465,7 +591,7 @@ class DiagnosticScreen extends ConsumerWidget {
         children: [
           Icon(
             isGranted ? Icons.check_circle : Icons.warning_amber_rounded,
-            color: isGranted ? Colors.green : Colors.orangeAccent,
+            color: isGranted ? Colors.green : warningColor,
             size: 24,
           ),
           const SizedBox(width: 12),

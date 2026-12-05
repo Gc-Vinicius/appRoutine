@@ -15,100 +15,138 @@ class FloatingNavDock extends StatelessWidget {
     required this.palette,
   });
 
+  Color get _activeAccent =>
+      (palette.isDark && palette.primary.computeLuminance() < 0.22)
+          ? palette.textPrimary
+          : palette.primary;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-      height: 64,
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: palette.border.withValues(alpha: 0.8)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          Row(
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: SizedBox(
+          height: 74,
+          child: Stack(
+            alignment: Alignment.topCenter,
             children: [
-              // Lado Esquerdo (2 itens)
-              // Tab 0: Home
-              Expanded(
-                child: _buildNavItem(
-                  index: 0,
-                  label: 'Home',
-                  icon: Icons.home_rounded,
-                ),
-              ),
-              // Tab 1: Rotinas
-              Expanded(
-                child: _buildNavItem(
-                  index: 1,
-                  label: 'Rotinas',
-                  icon: Icons.alarm_rounded,
+              // Barra de navegação alinhada em bottom: 0 (64px)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 64,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(32),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: palette.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(32),
+                      side: BorderSide(color: palette.border.withValues(alpha: 0.8)),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Row(
+                      children: [
+                        // Lado Esquerdo (2 itens)
+                        // Tab 0: Home
+                        Expanded(
+                          child: _buildNavItem(
+                            index: 0,
+                            label: 'Home',
+                            icon: Icons.home_rounded,
+                          ),
+                        ),
+                        // Tab 1: Rotinas
+                        Expanded(
+                          child: _buildNavItem(
+                            index: 1,
+                            label: 'Rotinas',
+                            icon: Icons.alarm_rounded,
+                          ),
+                        ),
+
+                        // Espaço central reservado para o FAB elevado
+                        const SizedBox(width: 56),
+
+                        // Lado Direito (2 itens)
+                        // Tab 2: Calendário
+                        Expanded(
+                          child: _buildNavItem(
+                            index: 2,
+                            label: 'Calendário',
+                            icon: Icons.calendar_month_rounded,
+                          ),
+                        ),
+                        // Tab 3: Ajustes / Configurações
+                        Expanded(
+                          child: _buildNavItem(
+                            index: 3,
+                            label: 'Ajustes',
+                            icon: Icons.settings_rounded,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
 
-              // Espaço central reservado para o FAB elevado
-              const SizedBox(width: 56),
-
-              // Lado Direito (2 itens)
-              // Tab 2: Calendário
-              Expanded(
-                child: _buildNavItem(
-                  index: 2,
-                  label: 'Calendário',
-                  icon: Icons.calendar_month_rounded,
-                ),
-              ),
-              // Tab 3: Ajustes / Configurações
-              Expanded(
-                child: _buildNavItem(
-                  index: 3,
-                  label: 'Ajustes',
-                  icon: Icons.settings_rounded,
+              // Botão Central Flutuante (+) totalmente dentro da área de hit-test (52x52 em top: 0)
+              Positioned(
+                top: 0,
+                child: Semantics(
+                  button: true,
+                  label: 'Nova rotina',
+                  child: Tooltip(
+                    message: 'Nova rotina',
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: palette.primary.withValues(alpha: 0.4),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: palette.primary,
+                        shape: CircleBorder(
+                          side: BorderSide(color: palette.surface, width: 3),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onAddPressed,
+                          child: SizedBox(
+                            width: 52,
+                            height: 52,
+                            child: Icon(
+                              Icons.add_rounded,
+                              color: palette.onPrimary,
+                              size: 28,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
-
-          // Botão Central Flutuante (+)
-          Positioned(
-            top: -10,
-            child: GestureDetector(
-              onTap: onAddPressed,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: palette.primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: palette.surface, width: 3),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.primary.withValues(alpha: 0.4),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  Icons.add_rounded,
-                  color: palette.onPrimary,
-                  size: 28,
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -119,7 +157,7 @@ class FloatingNavDock extends StatelessWidget {
     required IconData icon,
   }) {
     final isSelected = currentIndex == index;
-    final color = isSelected ? palette.primary : palette.textMuted;
+    final color = isSelected ? _activeAccent : palette.textMuted;
 
     return InkWell(
       onTap: () => onIndexChanged(index),
@@ -147,7 +185,7 @@ class FloatingNavDock extends StatelessWidget {
               width: 4,
               height: 4,
               decoration: BoxDecoration(
-                color: palette.primary,
+                color: _activeAccent,
                 shape: BoxShape.circle,
               ),
             )
