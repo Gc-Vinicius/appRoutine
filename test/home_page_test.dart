@@ -150,15 +150,13 @@ void main() {
       expect(fabClicked, true);
     });
 
-    testWidgets('CalendarScreen renders roadmap preview and back navigation', (tester) async {
-      bool backNavigated = false;
+    testWidgets('CalendarScreen renders real calendar header, toggle, metrics and menu callback', (tester) async {
       bool menuPressed = false;
 
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
             home: CalendarScreen(
-              onNavigateToHome: () => backNavigated = true,
               onMenuPressed: () => menuPressed = true,
             ),
           ),
@@ -166,11 +164,12 @@ void main() {
       );
 
       expect(find.text('Calendário'), findsOneWidget);
-      expect(find.text('EM BREVE'), findsOneWidget);
-      expect(find.text('Gestão Visual no Calendário'), findsOneWidget);
-
-      await tester.tap(find.text('Voltar para o Início'));
-      expect(backNavigated, true);
+      expect(find.text('Mês'), findsOneWidget);
+      expect(find.text('Sem'), findsOneWidget);
+      expect(find.text('CONSISTÊNCIA'), findsOneWidget);
+      expect(find.text('DIAS PERFEITOS'), findsOneWidget);
+      expect(find.text('SEQUÊNCIA'), findsOneWidget);
+      expect(find.text('EM BREVE'), findsNothing);
 
       await tester.tap(find.byIcon(Icons.menu_rounded));
       expect(menuPressed, true);

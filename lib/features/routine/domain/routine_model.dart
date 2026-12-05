@@ -116,6 +116,7 @@ class RoutineModel {
     int? windowEndHour,
     DateTime? punctualDate,
     DateTime? skippedUntil,
+    bool clearSkippedUntil = false,
     bool? isAlarm,
     bool? isOneShot,
     bool? isActive,
@@ -140,7 +141,9 @@ class RoutineModel {
       windowStartHour: windowStartHour ?? this.windowStartHour,
       windowEndHour: windowEndHour ?? this.windowEndHour,
       punctualDate: punctualDate ?? this.punctualDate,
-      skippedUntil: skippedUntil ?? this.skippedUntil,
+      skippedUntil: clearSkippedUntil
+          ? null
+          : (skippedUntil ?? this.skippedUntil),
       isAlarm: isAlarm ?? this.isAlarm,
       isOneShot: isOneShot ?? this.isOneShot,
       isActive: isActive ?? this.isActive,
