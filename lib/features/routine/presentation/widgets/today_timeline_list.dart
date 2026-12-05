@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/routine_model.dart';
 import '../providers/routine_provider.dart';
@@ -19,6 +20,9 @@ class TodayTimelineList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(habitCheckinProvider);
+    final checkinNotifier = ref.read(habitCheckinProvider.notifier);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Column(
@@ -58,9 +62,7 @@ class TodayTimelineList extends ConsumerWidget {
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
                 final routine = todayRoutines[index];
-                final isDone = ref
-                    .watch(habitCheckinProvider.notifier)
-                    .isCompletedToday(routine.id ?? 0);
+                final isDone = checkinNotifier.isCompletedToday(routine.id ?? 0);
                 final isNext = nextRoutine?.id != null && nextRoutine!.id == routine.id;
 
                 return _buildTimelineItem(context, ref, routine, isDone, isNext);
@@ -88,71 +90,75 @@ class TodayTimelineList extends ConsumerWidget {
       cardBg = palette.surfaceVariant.withValues(alpha: 0.5);
     }
 
-    return InkWell(
-      onTap: () {
-        if (routine.id != null) {
-          ref.read(habitCheckinProvider.notifier).toggleCheckinToday(routine.id!);
-        }
-      },
-      onLongPress: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => CreateRoutineScreen(routineToEdit: routine),
-          ),
-        );
-      },
+    return Material(
+      color: cardBg,
       borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(14),
-          border: border,
-        ),
-        child: Row(
-          children: [
-            // Indicador Esquerdo
-            _buildStatusIndicator(isDone, isNext),
-            const SizedBox(width: 12),
-
-            // Título e Subtítulo
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${routine.formattedTime} • ${routine.title}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isNext ? FontWeight.bold : FontWeight.w600,
-                      color: isDone
-                          ? palette.textMuted
-                          : (isNext ? palette.textPrimary : palette.textSecondary),
-                      decoration: isDone ? TextDecoration.lineThrough : null,
-                      decorationColor: palette.textMuted,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    _getSubtext(routine, isDone, isNext),
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: palette.textMuted,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          if (routine.id != null) {
+            ref.read(habitCheckinProvider.notifier).toggleCheckinToday(routine.id!);
+          }
+        },
+        onLongPress: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CreateRoutineScreen(routineToEdit: routine),
             ),
-            const SizedBox(width: 8),
+          );
+        },
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: border,
+          ),
+          child: Row(
+            children: [
+              // Indicador Esquerdo
+              _buildStatusIndicator(isDone, isNext),
+              const SizedBox(width: 12),
 
-            // Badge Direita
-            _buildBadge(isDone, isNext),
-          ],
+              // Título e Subtítulo
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${routine.formattedTime} • ${routine.title}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: isNext ? FontWeight.bold : FontWeight.w600,
+                        color: isDone
+                            ? palette.textMuted
+                            : (isNext ? palette.textPrimary : palette.textSecondary),
+                        decoration: isDone ? TextDecoration.lineThrough : null,
+                        decorationColor: palette.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _getSubtext(routine, isDone, isNext),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: palette.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // Badge Direita
+              _buildBadge(isDone, isNext),
+            ],
+          ),
         ),
       ),
     );

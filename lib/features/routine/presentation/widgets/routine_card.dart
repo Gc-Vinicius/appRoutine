@@ -5,6 +5,7 @@ import '../../domain/routine_model.dart';
 import '../providers/routine_provider.dart';
 import '../screens/create_routine_screen.dart';
 import 'habit_history_sheet.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_provider.dart';
 
 class RoutineCard extends ConsumerWidget {
@@ -32,7 +33,7 @@ class RoutineCard extends ConsumerWidget {
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed == true && routine.id != null) {
       await ref.read(routineListProvider.notifier).deleteRoutine(routine.id!);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -48,6 +49,13 @@ class RoutineCard extends ConsumerWidget {
     ref.watch(habitCheckinProvider);
     final isDoneToday = ref.read(habitCheckinProvider.notifier).isCompletedToday(routine.id ?? 0);
     final summary = ref.read(habitCheckinProvider.notifier).getSummary(routine.id ?? 0);
+
+    final orangeColor = palette.isDark ? Colors.orangeAccent : const Color(0xFFB45309);
+    final redColor = palette.isDark ? Colors.redAccent : const Color(0xFFB91C1C);
+    final alarmColor = palette.isDark ? Colors.deepOrangeAccent : const Color(0xFFC2410C);
+    final reminderColor = palette.isDark ? Colors.lightBlueAccent : const Color(0xFF0369A1);
+    final oneShotColor = palette.isDark ? Colors.purpleAccent : const Color(0xFF7E22CE);
+    final greenColor = palette.isDark ? Colors.greenAccent : const Color(0xFF047857);
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -87,7 +95,7 @@ class RoutineCard extends ConsumerWidget {
                             decoration: BoxDecoration(
                               color: Colors.orange.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.orangeAccent, width: 0.7),
+                              border: Border.all(color: orangeColor, width: 0.7),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -96,10 +104,10 @@ class RoutineCard extends ConsumerWidget {
                                 const SizedBox(width: 2),
                                 Text(
                                   '${summary.currentStreak}d',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.bold,
-                                    color: Colors.orangeAccent,
+                                    color: orangeColor,
                                   ),
                                 ),
                               ],
@@ -114,7 +122,7 @@ class RoutineCard extends ConsumerWidget {
                     children: [
                       // Botão Excluir Direto no Card
                       IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20, color: Colors.redAccent),
+                        icon: Icon(Icons.delete_outline, size: 20, color: redColor),
                         tooltip: 'Excluir Rotina',
                         visualDensity: VisualDensity.compact,
                         padding: EdgeInsets.zero,
@@ -143,9 +151,10 @@ class RoutineCard extends ConsumerWidget {
                       Switch(
                         value: routine.isActive,
                         onChanged: (val) {
+                          if (routine.id == null) return;
                           ref.read(routineListProvider.notifier).toggleActive(routine.id!, val);
                           if (val && context.mounted) {
-                            final info = routine.timeUntilNextFormatted;
+                            final info = routine.copyWith(isActive: true).timeUntilNextFormatted;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text('Alarme "${routine.title}" ativado! $info.'),
@@ -175,104 +184,110 @@ class RoutineCard extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  // Badge: Alarme vs Lembrete
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: routine.isAlarm
-                          ? Colors.deepOrange.withValues(alpha: 0.15)
-                          : Colors.blueAccent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: routine.isAlarm
-                            ? Colors.deepOrangeAccent.withValues(alpha: 0.4)
-                            : Colors.blueAccent.withValues(alpha: 0.4),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(
-                          routine.isAlarm ? Icons.alarm : Icons.watch_outlined,
-                          size: 12,
-                          color: routine.isAlarm ? Colors.deepOrangeAccent : Colors.lightBlueAccent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          routine.alertTypeLabel,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: routine.isAlarm ? Colors.deepOrangeAccent : Colors.lightBlueAccent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (routine.isOneShot) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.purple.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Colors.purpleAccent.withValues(alpha: 0.5),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.filter_1_rounded,
-                            size: 11,
-                            color: Colors.purpleAccent,
-                          ),
-                          SizedBox(width: 3),
-                          Text(
-                            'Uso Único',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.purpleAccent,
+                        // Badge: Alarme vs Lembrete
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: routine.isAlarm
+                                ? Colors.deepOrange.withValues(alpha: 0.15)
+                                : Colors.blueAccent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: routine.isAlarm
+                                  ? alarmColor.withValues(alpha: 0.4)
+                                  : reminderColor.withValues(alpha: 0.4),
+                              width: 0.8,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 6),
-                  // Tag de Categoria com Emoji
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: routine.isActive
-                          ? palette.primary.withValues(alpha: 0.15)
-                          : palette.surfaceVariant,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: routine.isActive
-                            ? palette.primary.withValues(alpha: 0.3)
-                            : palette.border,
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          routine.displayCategoryEmoji,
-                          style: const TextStyle(fontSize: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                routine.isAlarm ? Icons.alarm : Icons.watch_outlined,
+                                size: 12,
+                                color: routine.isAlarm ? alarmColor : reminderColor,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                routine.alertTypeLabel,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: routine.isAlarm ? alarmColor : reminderColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          routine.displayCategoryName,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: routine.isActive ? palette.primary : palette.textMuted,
+                        if (routine.isOneShot)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.purple.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: oneShotColor.withValues(alpha: 0.5),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.filter_1_rounded,
+                                  size: 11,
+                                  color: oneShotColor,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'Uso Único',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: oneShotColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        // Tag de Categoria com Emoji
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: routine.isActive
+                                ? palette.primary.withValues(alpha: 0.15)
+                                : palette.surfaceVariant,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: routine.isActive
+                                  ? palette.primary.withValues(alpha: 0.3)
+                                  : palette.border,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                routine.displayCategoryEmoji,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                routine.displayCategoryName,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: routine.isActive ? palette.primary : palette.textMuted,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -288,18 +303,22 @@ class RoutineCard extends ConsumerWidget {
                   Icon(
                     routine.isCurrentlySkipped ? Icons.pause_circle_outline : Icons.schedule,
                     size: 13,
-                    color: routine.isCurrentlySkipped ? Colors.orangeAccent : palette.textMuted,
+                    color: routine.isCurrentlySkipped ? orangeColor : palette.textMuted,
                   ),
                   const SizedBox(width: 5),
-                  Text(
-                    routine.timeUntilNextFormatted,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: routine.isCurrentlySkipped ? FontWeight.bold : FontWeight.w500,
-                      color: routine.isCurrentlySkipped ? Colors.orangeAccent : palette.textMuted,
+                  Expanded(
+                    child: Text(
+                      routine.timeUntilNextFormatted,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: routine.isCurrentlySkipped ? FontWeight.bold : FontWeight.w500,
+                        color: routine.isCurrentlySkipped ? orangeColor : palette.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
 
                   // AÇÃO RÁPIDA: Check-in de Hábito (Feito Hoje)
                   GestureDetector(
@@ -329,7 +348,7 @@ class RoutineCard extends ConsumerWidget {
                             : palette.surfaceVariant,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: isDoneToday ? Colors.greenAccent : palette.border,
+                          color: isDoneToday ? greenColor : palette.border,
                           width: 0.8,
                         ),
                       ),
@@ -339,7 +358,7 @@ class RoutineCard extends ConsumerWidget {
                           Icon(
                             isDoneToday ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                             size: 12,
-                            color: isDoneToday ? Colors.greenAccent : palette.textMuted,
+                            color: isDoneToday ? greenColor : palette.textMuted,
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -347,7 +366,7 @@ class RoutineCard extends ConsumerWidget {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: isDoneToday ? Colors.greenAccent : palette.textSecondary,
+                              color: isDoneToday ? greenColor : palette.textSecondary,
                             ),
                           ),
                         ],
@@ -359,6 +378,7 @@ class RoutineCard extends ConsumerWidget {
                     const SizedBox(width: 6),
                     GestureDetector(
                       onTap: () {
+                        if (routine.id == null) return;
                         ref.read(routineListProvider.notifier).toggleSkipNext(routine.id!);
                       },
                       child: Container(
@@ -370,7 +390,7 @@ class RoutineCard extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: routine.isCurrentlySkipped
-                                ? Colors.orangeAccent
+                                ? orangeColor
                                 : palette.border,
                             width: 0.8,
                           ),
@@ -381,7 +401,7 @@ class RoutineCard extends ConsumerWidget {
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: routine.isCurrentlySkipped
-                                ? Colors.orangeAccent
+                                ? orangeColor
                                 : palette.primary,
                           ),
                         ),
@@ -421,13 +441,20 @@ class RoutineCard extends ConsumerWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  if (routine.type == RoutineType.recurring)
-                    _buildWeekdaysRow(palette)
-                  else
-                    Text(
-                      routine.recurrenceSubtitle,
-                      style: TextStyle(fontSize: 11, color: palette.textMuted),
-                    ),
+                  Expanded(
+                    child: routine.type == RoutineType.recurring
+                        ? SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: _buildWeekdaysRow(palette),
+                          )
+                        : Text(
+                            routine.recurrenceSubtitle,
+                            style: TextStyle(fontSize: 11, color: palette.textMuted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                  ),
+                  const SizedBox(width: 8),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -452,7 +479,7 @@ class RoutineCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeekdaysRow(dynamic palette) {
+  Widget _buildWeekdaysRow(AppPaletteData palette) {
     // 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb, 7=Dom
     const days = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
     return Row(

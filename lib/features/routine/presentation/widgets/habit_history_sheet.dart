@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../providers/routine_provider.dart';
 import '../screens/create_routine_screen.dart';
+import '../../domain/habit_checkin_model.dart';
 import '../../domain/routine_model.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_provider.dart';
@@ -43,11 +44,7 @@ class HabitHistorySheet extends ConsumerWidget {
       decoration: BoxDecoration(
         color: palette.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(
-          top: BorderSide(color: palette.border, width: 1.2),
-          left: BorderSide(color: palette.border, width: 1.2),
-          right: BorderSide(color: palette.border, width: 1.2),
-        ),
+        border: Border.all(color: palette.border, width: 1.2),
       ),
       child: SafeArea(
         top: false,
@@ -181,9 +178,9 @@ class HabitHistorySheet extends ConsumerWidget {
                     Center(
                       child: TextButton.icon(
                         onPressed: () {
-                          Navigator.pop(context);
-                          Navigator.push(
-                            context,
+                          final nav = Navigator.of(context);
+                          nav.pop();
+                          nav.push(
                             MaterialPageRoute(
                               builder: (_) => CreateRoutineScreen(routineToEdit: routine),
                             ),
@@ -206,7 +203,10 @@ class HabitHistorySheet extends ConsumerWidget {
     );
   }
 
-  Widget _buildConsistencyCard(AppPaletteData palette, dynamic summary) {
+  Widget _buildConsistencyCard(AppPaletteData palette, HabitComplianceSummary summary) {
+    final greenColor = palette.isDark ? Colors.greenAccent : const Color(0xFF047857);
+    final orangeColor = palette.isDark ? Colors.orangeAccent : const Color(0xFFB45309);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -228,7 +228,7 @@ class HabitHistorySheet extends ConsumerWidget {
                   strokeWidth: 6,
                   backgroundColor: palette.border,
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    summary.complianceRate >= 0.7 ? Colors.greenAccent : palette.primary,
+                    summary.complianceRate >= 0.7 ? greenColor : palette.primary,
                   ),
                 ),
               ),
@@ -269,7 +269,7 @@ class HabitHistorySheet extends ConsumerWidget {
                         : palette.surface,
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: summary.currentStreak > 0 ? Colors.orangeAccent : palette.border,
+                      color: summary.currentStreak > 0 ? orangeColor : palette.border,
                       width: 0.8,
                     ),
                   ),
@@ -280,14 +280,16 @@ class HabitHistorySheet extends ConsumerWidget {
                         summary.currentStreak > 0 ? '🔥 ' : '⏳ ',
                         style: const TextStyle(fontSize: 11),
                       ),
-                      Text(
-                        summary.currentStreak > 0
-                            ? '${summary.currentStreak} dias seguidos de consistência!'
-                            : 'Nenhuma sequência ativa no momento',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: summary.currentStreak > 0 ? Colors.orangeAccent : palette.textMuted,
+                      Flexible(
+                        child: Text(
+                          summary.currentStreak > 0
+                              ? '${summary.currentStreak} dias seguidos de consistência!'
+                              : 'Nenhuma sequência ativa no momento',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            color: summary.currentStreak > 0 ? orangeColor : palette.textMuted,
+                          ),
                         ),
                       ),
                     ],
@@ -301,10 +303,11 @@ class HabitHistorySheet extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeeklyDaysRow(AppPaletteData palette, dynamic summary) {
+  Widget _buildWeeklyDaysRow(AppPaletteData palette, HabitComplianceSummary summary) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final days = summary.last7Days as List<DateTime>;
+    final days = summary.last7Days;
+    final greenColor = palette.isDark ? Colors.greenAccent : const Color(0xFF047857);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -336,7 +339,7 @@ class HabitHistorySheet extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: isCompleted
-                      ? Colors.greenAccent
+                      ? greenColor
                       : (isToday ? palette.primary : palette.border),
                   width: isToday || isCompleted ? 1.5 : 0.8,
                 ),
@@ -357,7 +360,7 @@ class HabitHistorySheet extends ConsumerWidget {
                     isCompleted ? Icons.check_circle_rounded : (isToday ? Icons.radio_button_unchecked : Icons.remove),
                     size: 14,
                     color: isCompleted
-                        ? Colors.greenAccent
+                        ? greenColor
                         : (isToday ? palette.primary : palette.textMuted.withValues(alpha: 0.4)),
                   ),
                 ],
@@ -375,9 +378,8 @@ class HabitHistorySheet extends ConsumerWidget {
     AppPaletteData palette,
     bool isDoneToday,
   ) {
-    return SizedBox(
-      width: double.infinity,
-      height: 48,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: double.infinity, minHeight: 48),
       child: ElevatedButton.icon(
         onPressed: () async {
           HapticFeedback.lightImpact();
@@ -402,6 +404,7 @@ class HabitHistorySheet extends ConsumerWidget {
           backgroundColor: isDoneToday ? Colors.green.shade800 : palette.primary,
           foregroundColor: isDoneToday ? Colors.white : palette.onPrimary,
           elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -411,7 +414,7 @@ class HabitHistorySheet extends ConsumerWidget {
           size: 20,
         ),
         label: Text(
-          isDoneToday ? 'Hábito Concluído Hoje ✓ (Toque para desfazer)' : 'Marcar como Concluído Hoje ✓',
+          isDoneToday ? 'Concluído hoje ✓ • Desfazer' : 'Marcar como concluído hoje ✓',
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
         ),
       ),
@@ -455,6 +458,7 @@ class HabitHistorySheet extends ConsumerWidget {
     }
 
     final topCheckins = checkins.take(5).toList();
+    final greenColor = palette.isDark ? Colors.greenAccent : const Color(0xFF047857);
 
     return Container(
       decoration: BoxDecoration(
@@ -476,7 +480,7 @@ class HabitHistorySheet extends ConsumerWidget {
           return ListTile(
             dense: true,
             visualDensity: VisualDensity.compact,
-            leading: const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 18),
+            leading: Icon(Icons.check_circle_rounded, color: greenColor, size: 18),
             title: Text(
               isToday ? 'Hoje' : dateStr,
               style: TextStyle(

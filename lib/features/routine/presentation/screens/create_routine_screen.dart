@@ -40,8 +40,9 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
   late DateTime _selectedPunctualDate;
   int _intervalMinutes = 120; // 2 horas
   bool _isOneShot = false;
+  bool _isSaving = false;
 
-  bool get _isEditing => widget.routineToEdit != null;
+  bool get _isEditing => widget.routineToEdit?.id != null;
 
   @override
   void initState() {
@@ -137,6 +138,8 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
   }
 
   Future<void> _confirmDelete() async {
+    final routineId = widget.routineToEdit?.id;
+    if (routineId == null) return;
     final palette = ref.read(currentPaletteProvider);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -159,7 +162,7 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     );
 
     if (confirmed == true && mounted) {
-      await ref.read(routineListProvider.notifier).deleteRoutine(widget.routineToEdit!.id!);
+      await ref.read(routineListProvider.notifier).deleteRoutine(routineId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Rotina excluída com sucesso.')),
@@ -169,109 +172,29 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     }
   }
 
-  void _showCreateCategoryDialog(BuildContext context, AppPaletteData palette) {
-    final nameController = TextEditingController();
-    String selectedEmoji = '⭐';
-    final popularEmojis = [
-      '⭐', '🏃', '🏋️', '🚴', '🧘', '📚', '💼', '💻', '🎯', '🎨',
-      '🎵', '🍳', '🍎', '☕', '💊', '💧', '🧹', '🛒', '🐶', '🚗',
-      '💡', '🔔', '🛌', '⚽', '🌿', '✈️', '🎮', '👶', '🧴', '❤️'
-    ];
-
-    showDialog(
+  Future<void> _showCreateCategoryDialog(BuildContext context, AppPaletteData palette) async {
+    final result = await showDialog<({String name, String emoji})>(
       context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: palette.surface,
-              title: Text(
-                'Nova Categoria',
-                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Nome da categoria:',
-                      style: TextStyle(fontSize: 12, color: palette.textMuted),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: nameController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        hintText: 'Ex: Treino Noturno, Estudos...',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Escolha um Emoji ($selectedEmoji):',
-                      style: TextStyle(fontSize: 12, color: palette.textMuted),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: popularEmojis.map((emoji) {
-                        final isEmojiSelected = selectedEmoji == emoji;
-                        return GestureDetector(
-                          onTap: () => setDialogState(() => selectedEmoji = emoji),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: isEmojiSelected
-                                  ? palette.primary.withValues(alpha: 0.25)
-                                  : palette.surfaceVariant,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: isEmojiSelected ? palette.primary : palette.border,
-                                width: isEmojiSelected ? 2 : 1,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(emoji, style: const TextStyle(fontSize: 18)),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    final nav = Navigator.of(ctx);
-                    final name = nameController.text.trim();
-                    if (name.isEmpty) return;
-                    await ref.read(categoryListProvider.notifier).addCustomCategory(name, selectedEmoji);
-                    if (mounted) {
-                      setState(() {
-                        _selectedCategory = RoutineCategory.general;
-                        _customCategoryName = name;
-                        _customCategoryEmoji = selectedEmoji;
-                      });
-                      nav.pop();
-                    }
-                  },
-                  child: const Text('Criar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (_) => _CreateCategoryDialog(palette: palette),
     );
+
+    if (result != null && mounted) {
+      await ref
+          .read(categoryListProvider.notifier)
+          .addCustomCategory(result.name, result.emoji);
+      if (mounted) {
+        setState(() {
+          _selectedCategory = RoutineCategory.general;
+          _customCategoryName = result.name;
+          _customCategoryEmoji = result.emoji;
+        });
+      }
+    }
   }
 
-  void _saveRoutine() async {
+  Future<void> _saveRoutine() async {
+    if (_isSaving) return;
+
     final title = _titleController.text.trim();
     final body = _bodyController.text.trim();
 
@@ -320,6 +243,38 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       punctualDate = target;
     }
 
+    DateTime? skippedUntil = widget.routineToEdit?.skippedUntil;
+    if (_isEditing && skippedUntil != null) {
+      final original = widget.routineToEdit!;
+      final sortedOldDays = List<int>.from(original.weekdays)..sort();
+      final sortedNewDays = _selectedType == RoutineType.recurring
+          ? (List<int>.from(_selectedWeekdays)..sort())
+          : <int>[];
+      final weekdaysChanged = sortedOldDays.length != sortedNewDays.length ||
+          !List.generate(
+            sortedOldDays.length,
+            (i) => sortedOldDays[i] == sortedNewDays[i],
+          ).every((match) => match);
+      final scheduleChanged = original.type != _selectedType ||
+          original.hour != _selectedTime.hour ||
+          original.minute != _selectedTime.minute ||
+          weekdaysChanged ||
+          original.punctualDate != punctualDate;
+      if (scheduleChanged) {
+        skippedUntil = null;
+      }
+    }
+
+    final bool shouldReactivatePunctual = _selectedType == RoutineType.punctual &&
+        !isPastPunctual &&
+        (widget.routineToEdit?.isActive == false ||
+            widget.routineToEdit?.hasPassed == true);
+    final bool isActive = isPastPunctual
+        ? false
+        : (shouldReactivatePunctual
+            ? true
+            : (widget.routineToEdit?.isActive ?? true));
+
     final newRoutine = RoutineModel(
       id: widget.routineToEdit?.id,
       title: title,
@@ -335,26 +290,36 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       windowStartHour: _selectedType == RoutineType.periodic ? 8 : null,
       windowEndHour: _selectedType == RoutineType.periodic ? 20 : null,
       punctualDate: punctualDate,
-      skippedUntil: widget.routineToEdit?.skippedUntil,
+      skippedUntil: skippedUntil,
       isAlarm: _isAlarm,
       isOneShot: !isPastPunctual && !_isAlarm && _selectedType == RoutineType.punctual ? _isOneShot : false,
-      isActive: isPastPunctual ? false : (widget.routineToEdit?.isActive ?? true),
+      isActive: isActive,
       createdAt: widget.routineToEdit?.createdAt ?? DateTime.now(),
     );
 
-    await ref.read(routineListProvider.notifier).addOrUpdateRoutine(newRoutine);
+    setState(() => _isSaving = true);
+    try {
+      await ref.read(routineListProvider.notifier).addOrUpdateRoutine(newRoutine);
 
-    if (mounted) {
-      final timeInfo = newRoutine.timeUntilNextFormatted;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isEditing
-              ? 'Rotina atualizada! $timeInfo.'
-              : '${_isAlarm ? "Alarme" : "Lembrete"} salvo com sucesso! $timeInfo.'),
-          duration: const Duration(seconds: 4),
-        ),
-      );
-      Navigator.pop(context);
+      if (mounted) {
+        final timeInfo = newRoutine.timeUntilNextFormatted;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_isEditing
+                ? 'Rotina atualizada! $timeInfo.'
+                : '${_isAlarm ? "Alarme" : "Lembrete"} salvo com sucesso! $timeInfo.'),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao salvar rotina: $e')),
+        );
+      }
     }
   }
 
@@ -379,7 +344,7 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
               onPressed: _confirmDelete,
             ),
           TextButton(
-            onPressed: _saveRoutine,
+            onPressed: _isSaving ? null : _saveRoutine,
             child: Text(
               _isEditing ? 'Atualizar' : 'Salvar',
               style: TextStyle(
@@ -850,7 +815,7 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: _isOneShot ? Colors.white : palette.textSecondary,
+                          color: _isOneShot ? palette.onPrimary : palette.textSecondary,
                         ),
                       ),
                     ),
@@ -933,12 +898,19 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
 
             // Botão Salvar / Atualizar
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _saveRoutine,
-                child: Text(_isEditing ? 'Atualizar Alarme de Rotina' : 'Salvar e Agendar Alarme'),
+            SafeArea(
+              top: false,
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _isSaving ? null : _saveRoutine,
+                  child: Text(
+                    _isEditing
+                        ? (_isAlarm ? 'Atualizar Alarme' : 'Atualizar Lembrete')
+                        : (_isAlarm ? 'Salvar e Agendar Alarme' : 'Salvar Lembrete'),
+                  ),
+                ),
               ),
             ),
           ],
@@ -947,7 +919,7 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     );
   }
 
-  Widget _buildTypeOption(RoutineType type, String label, dynamic palette) {
+  Widget _buildTypeOption(RoutineType type, String label, AppPaletteData palette) {
     final isSelected = _selectedType == type;
     return Expanded(
       child: GestureDetector(
@@ -972,7 +944,7 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
     );
   }
 
-  Widget _buildWeekdaySelector(dynamic palette) {
+  Widget _buildWeekdaySelector(AppPaletteData palette) {
     // 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb, 7=Dom
     const days = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
     return Row(
@@ -1013,6 +985,110 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
           ),
         );
       }),
+    );
+  }
+}
+
+class _CreateCategoryDialog extends StatefulWidget {
+  final AppPaletteData palette;
+
+  const _CreateCategoryDialog({required this.palette});
+
+  @override
+  State<_CreateCategoryDialog> createState() => _CreateCategoryDialogState();
+}
+
+class _CreateCategoryDialogState extends State<_CreateCategoryDialog> {
+  static const _popularEmojis = [
+    '⭐', '🏃', '🏋️', '🚴', '🧘', '📚', '💼', '💻', '🎯', '🎨',
+    '🎵', '🍳', '🍎', '☕', '💊', '💧', '🧹', '🛒', '🐶', '🚗',
+    '💡', '🔔', '🛌', '⚽', '🌿', '✈️', '🎮', '👶', '🧴', '❤️'
+  ];
+
+  final _nameController = TextEditingController();
+  String _selectedEmoji = '⭐';
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    return AlertDialog(
+      backgroundColor: palette.surface,
+      title: Text(
+        'Nova Categoria',
+        style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Nome da categoria:',
+              style: TextStyle(fontSize: 12, color: palette.textMuted),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _nameController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'Ex: Treino Noturno, Estudos...',
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Escolha um Emoji ($_selectedEmoji):',
+              style: TextStyle(fontSize: 12, color: palette.textMuted),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _popularEmojis.map((emoji) {
+                final isEmojiSelected = _selectedEmoji == emoji;
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedEmoji = emoji),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isEmojiSelected
+                          ? palette.primary.withValues(alpha: 0.25)
+                          : palette.surfaceVariant,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isEmojiSelected ? palette.primary : palette.border,
+                        width: isEmojiSelected ? 2 : 1,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(emoji, style: const TextStyle(fontSize: 18)),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = _nameController.text.trim();
+            if (name.isEmpty) return;
+            Navigator.pop(context, (name: name, emoji: _selectedEmoji));
+          },
+          child: const Text('Criar'),
+        ),
+      ],
     );
   }
 }

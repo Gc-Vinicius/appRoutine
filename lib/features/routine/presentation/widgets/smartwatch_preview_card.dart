@@ -17,6 +17,12 @@ class SmartwatchPreviewCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(currentPaletteProvider);
+    final trimmedTitle = title.trim();
+    final trimmedBody = body.trim();
+    final displayTitle = trimmedTitle.isEmpty ? 'Título da Rotina' : trimmedTitle;
+    final displayBody = trimmedBody.isNotEmpty
+        ? trimmedBody
+        : (trimmedTitle.isNotEmpty ? trimmedTitle : 'Mensagem do lembrete');
 
     return Container(
       width: double.infinity,
@@ -30,17 +36,21 @@ class SmartwatchPreviewCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'PRÉVIA NO SMARTWATCH (HAYLOU SOLAR NEO)',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  color: palette.primary,
-                  letterSpacing: 0.5,
+              Expanded(
+                child: Text(
+                  'PRÉVIA NO SMARTWATCH',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    color: palette.primary,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -96,7 +106,7 @@ class SmartwatchPreviewCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        title.isEmpty ? 'Título da Rotina' : title,
+                        displayTitle,
                         style: const TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.bold,
@@ -108,7 +118,7 @@ class SmartwatchPreviewCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        body.isEmpty ? 'Mensagem do alarme' : body,
+                        displayBody,
                         style: const TextStyle(
                           fontSize: 8.5,
                           color: Color(0xFFB0B8C4),
@@ -119,7 +129,7 @@ class SmartwatchPreviewCard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        '$time • Haylou',
+                        '$time • Relógio',
                         style: const TextStyle(
                           fontSize: 7.5,
                           color: Color(0xFF6B7280),

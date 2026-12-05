@@ -66,7 +66,8 @@ class HomeHeroCard extends ConsumerWidget {
     }
 
     final item = routine!;
-    final isDoneToday = ref.watch(habitCheckinProvider.notifier).isCompletedToday(item.id ?? 0);
+    ref.watch(habitCheckinProvider);
+    final isDoneToday = ref.read(habitCheckinProvider.notifier).isCompletedToday(item.id ?? 0);
     final timeFormatted = item.formattedTime;
     final countdown = _getCountdownPill(item);
 
@@ -120,7 +121,10 @@ class HomeHeroCard extends ConsumerWidget {
                 const SizedBox(height: 8),
 
                 // Linha de Horário + Tipo + Pill de Contagem Regressiva
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '$timeFormatted • ${item.alertTypeLabel}',
@@ -130,7 +134,6 @@ class HomeHeroCard extends ConsumerWidget {
                         color: palette.textSecondary,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
@@ -181,18 +184,19 @@ class HomeHeroCard extends ConsumerWidget {
                         icon: Icon(
                           isDoneToday ? Icons.check_circle_rounded : Icons.check_rounded,
                           size: 16,
-                          color: palette.onPrimary,
+                          color: isDoneToday ? Colors.white : palette.onPrimary,
                         ),
                         label: Text(
                           isDoneToday ? 'Concluído' : 'Concluir Hoje',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: palette.onPrimary,
+                            color: isDoneToday ? Colors.white : palette.onPrimary,
                           ),
                         ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: isDoneToday ? const Color(0xFF10B981) : palette.primary,
+                          backgroundColor: isDoneToday ? const Color(0xFF059669) : palette.primary,
+                          foregroundColor: isDoneToday ? Colors.white : palette.onPrimary,
                           elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(
@@ -282,7 +286,7 @@ class HomeHeroCard extends ConsumerWidget {
     if (hours == 0) {
       return 'EM ${minutes <= 1 ? "1" : minutes} MIN';
     } else if (hours < 24) {
-      return 'EM ${hours}H ${minutes > 0 ? "$minutes M" : ""}';
+      return minutes > 0 ? 'EM ${hours}H ${minutes}M' : 'EM ${hours}H';
     } else {
       return 'EM ${diff.inDays}D';
     }

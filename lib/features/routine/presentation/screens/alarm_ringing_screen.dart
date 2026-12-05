@@ -11,11 +11,13 @@ import '../../../../core/theme/theme_provider.dart';
 class AlarmRingingScreen extends ConsumerStatefulWidget {
   final RoutineModel routine;
   final int snoozeCount;
+  final bool isPreview;
 
   const AlarmRingingScreen({
     super.key,
     required this.routine,
     this.snoozeCount = 0,
+    this.isPreview = false,
   });
 
   @override
@@ -24,6 +26,9 @@ class AlarmRingingScreen extends ConsumerStatefulWidget {
 
 class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     with SingleTickerProviderStateMixin {
+  static const MethodChannel _alarmWindowChannel =
+      MethodChannel('com.example.app_routine/alarm_window');
+
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
 
@@ -38,10 +43,12 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
   // Estado do botão deslizante (Slide to Dismiss)
   double _dragPosition = 0.0;
   bool _isDismissed = false;
+  bool _alarmWindowFlagsActive = false;
 
   @override
   void initState() {
     super.initState();
+    _setAlarmWindowFlags(true);
 
     // Animação de pulso do relógio
     _pulseController = AnimationController(
@@ -110,12 +117,23 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     } catch (_) {}
   }
 
+  Future<void> _setAlarmWindowFlags(bool enabled) async {
+    if (enabled == _alarmWindowFlagsActive) return;
+    _alarmWindowFlagsActive = enabled;
+    try {
+      await _alarmWindowChannel.invokeMethod<void>(
+        enabled ? 'enableAlarmScreenFlags' : 'disableAlarmScreenFlags',
+      );
+    } catch (_) {}
+  }
+
   void _stopAlarm() {
     _isDismissed = true;
     _clockTimer?.cancel();
     _crescendoTimer?.cancel();
     _soundVibrateTimer?.cancel();
     _pulseController.stop();
+    _setAlarmWindowFlags(false);
   }
 
   void _onDismissConfirmed() {
@@ -140,7 +158,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     _stopAlarm();
 
     HapticFeedback.vibrate();
-    if (widget.routine.id != null) {
+    if (!widget.isPreview && widget.routine.id != null) {
       await ref.read(habitCheckinProvider.notifier).toggleCheckinToday(widget.routine.id!);
     }
 
@@ -148,7 +166,11 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Parabéns! Rotina "${widget.routine.title}" concluída com sucesso! 🎉'),
+          content: Text(
+            widget.isPreview
+                ? 'Prévia finalizada! Nenhum check-in real foi registrado.'
+                : 'Parabéns! Rotina "${widget.routine.title}" concluída com sucesso! 🎉',
+          ),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -160,6 +182,21 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     if (widget.snoozeCount >= settings.maxSnoozeCount) return;
 
     _stopAlarm();
+
+    if (widget.isPreview) {
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Prévia de soneca (+${settings.snoozeDurationMinutes} min) encerrada. Nenhum alarme real foi agendado.',
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
 
     await NotificationService().snoozeRoutine(
       id: widget.routine.id ?? 9999,
@@ -198,69 +235,80 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     final secondStr = _currentTime.second.toString().padLeft(2, '0');
 
     final canSnooze = widget.snoozeCount < settings.maxSnoozeCount;
+    final snoozeBadgeColor =
+        palette.isDark ? Colors.amberAccent : Colors.amber.shade900;
 
     return PopScope(
       canPop: false, // Força desligar via slider ou soneca
       child: Scaffold(
         backgroundColor: palette.background,
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Topo: Badges de Categoria e Soneca
-                Column(
-                  children: [
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: palette.surfaceVariant,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: palette.border),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24.0,
+                        vertical: 20.0,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          // Topo: Badges de Categoria e Soneca
+                          Column(
                             children: [
-                              Text(widget.routine.displayCategoryEmoji, style: const TextStyle(fontSize: 16)),
-                              const SizedBox(width: 8),
-                              Text(
-                                widget.routine.displayCategoryName.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.8,
-                                  color: palette.textPrimary,
-                                ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: palette.surfaceVariant,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: palette.border),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(widget.routine.displayCategoryEmoji, style: const TextStyle(fontSize: 16)),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          widget.routine.displayCategoryName.toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 0.8,
+                                            color: palette.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (widget.snoozeCount > 0)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: snoozeBadgeColor.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(color: snoozeBadgeColor.withValues(alpha: 0.5)),
+                                      ),
+                                      child: Text(
+                                        'Soneca ${widget.snoozeCount}/${settings.maxSnoozeCount}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: snoozeBadgeColor,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
-                        if (widget.snoozeCount > 0) ...[
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.amber.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
-                            ),
-                            child: Text(
-                              'Soneca ${widget.snoozeCount}/${settings.maxSnoozeCount}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.amberAccent,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
                     const SizedBox(height: 18),
 
                     // Título e Mensagem do Alarme
@@ -443,13 +491,18 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ],
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+      );
+    },
+  ),
+),
       ),
     );
   }
@@ -460,9 +513,12 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     const double thumbSize = 54.0;
     const double padding = 5.0;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double maxDrag = constraints.maxWidth - thumbSize - (padding * 2);
+    return SizedBox(
+      height: sliderHeight,
+      width: double.infinity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double maxDrag = constraints.maxWidth - thumbSize - (padding * 2);
 
         return Container(
           height: sliderHeight,
@@ -550,6 +606,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
           ),
         );
       },
+    ),
     );
   }
 }
