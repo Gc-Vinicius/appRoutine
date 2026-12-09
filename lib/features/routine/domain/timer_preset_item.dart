@@ -25,9 +25,9 @@ class TimerPresetItem {
   };
 
   factory TimerPresetItem.fromJson(Map<String, dynamic> json) => TimerPresetItem(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    totalSeconds: json['totalSeconds'] as int,
+    id: (json['id'] as String?) ?? 'p_custom',
+    name: (json['name'] as String?) ?? 'Preset',
+    totalSeconds: ((json['totalSeconds'] as num?)?.toInt() ?? 300).clamp(1, 21600),
     isDefault: json['isDefault'] as bool? ?? false,
   );
 }

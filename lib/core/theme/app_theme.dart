@@ -8,13 +8,18 @@ class AppTheme {
     final palette = AppPalettes.getPalette(paletteEnum);
     final isDark = palette.isDark;
 
+    final onSecondary =
+        ThemeData.estimateBrightnessForColor(palette.secondary) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF121212);
+
     final colorScheme = isDark
         ? ColorScheme.dark(
             primary: palette.primary,
             secondary: palette.secondary,
             surface: palette.surface,
             onPrimary: palette.onPrimary,
-            onSecondary: palette.textPrimary,
+            onSecondary: onSecondary,
             onSurface: palette.textPrimary,
             outline: palette.border,
           )
@@ -23,7 +28,7 @@ class AppTheme {
             secondary: palette.secondary,
             surface: palette.surface,
             onPrimary: palette.onPrimary,
-            onSecondary: palette.textPrimary,
+            onSecondary: onSecondary,
             onSurface: palette.textPrimary,
             outline: palette.border,
           );
@@ -49,6 +54,9 @@ class AppTheme {
         systemOverlayStyle: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+          systemNavigationBarColor: palette.background,
+          systemNavigationBarIconBrightness:
+              isDark ? Brightness.light : Brightness.dark,
         ),
       ),
 
@@ -123,6 +131,48 @@ class AppTheme {
         ),
       ),
 
+      // Botões Outlined
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: palette.primary,
+          side: BorderSide(color: palette.border),
+          minimumSize: const Size(64, 44),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+
+      // Botões de Texto
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: palette.primary,
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+
+      // Chips
+      chipTheme: ChipThemeData(
+        backgroundColor: palette.surfaceVariant,
+        selectedColor: palette.primary,
+        side: BorderSide(color: palette.border),
+        labelStyle: TextStyle(color: palette.textPrimary, fontSize: 12),
+        secondaryLabelStyle: TextStyle(color: palette.onPrimary, fontSize: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+
+      // SnackBar
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: isDark ? palette.surface : palette.textPrimary,
+        contentTextStyle: TextStyle(
+          color: isDark ? palette.textPrimary : palette.surface,
+          fontSize: 13,
+        ),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+
       // Diálogos e Modais
       dialogTheme: DialogThemeData(
         backgroundColor: palette.surface,
@@ -142,14 +192,29 @@ class AppTheme {
         ),
       ),
 
-      // Seletor de Horário (TimePicker)
+      // Seletor de Horário (TimePicker) — contraste garantido no estado selecionado (incl. AMOLED)
       timePickerTheme: TimePickerThemeData(
         backgroundColor: palette.surface,
-        hourMinuteColor: palette.surfaceVariant,
-        hourMinuteTextColor: palette.textPrimary,
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return palette.primary;
+          }
+          return palette.surfaceVariant;
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return palette.onPrimary;
+          }
+          return palette.textPrimary;
+        }),
         dialHandColor: palette.primary,
         dialBackgroundColor: palette.surfaceVariant,
-        dialTextColor: palette.textPrimary,
+        dialTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return palette.onPrimary;
+          }
+          return palette.textPrimary;
+        }),
         entryModeIconColor: palette.primary,
       ),
 

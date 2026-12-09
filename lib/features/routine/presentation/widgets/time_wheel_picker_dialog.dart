@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Seletor de Horário no estilo Wheel / Spinner vertical com rolagem contínua cíclica (loop infinito)
@@ -75,6 +76,8 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final scaledItemExtent = (_itemExtent * textScale).clamp(46.0, 68.0);
 
     return Container(
       decoration: BoxDecoration(
@@ -82,8 +85,10 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border.all(color: palette.border, width: 1),
       ),
-      padding: const EdgeInsets.only(top: 16, bottom: 24, left: 20, right: 20),
-      child: Column(
+      padding: const EdgeInsets.only(top: 16, bottom: 16, left: 20, right: 20),
+      child: SafeArea(
+        top: false,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // Barra de Arraste Superior
@@ -176,7 +181,7 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
               children: [
                 // Faixa de Destaque Centralizada
                 Container(
-                  height: _itemExtent,
+                  height: scaledItemExtent,
                   decoration: BoxDecoration(
                     color: palette.surfaceVariant,
                     borderRadius: BorderRadius.circular(12),
@@ -192,11 +197,12 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
                       width: 90,
                       child: ListWheelScrollView.useDelegate(
                         controller: _hourController,
-                        itemExtent: _itemExtent,
+                        itemExtent: scaledItemExtent,
                         physics: const FixedExtentScrollPhysics(),
                         perspective: 0.003,
                         diameterRatio: 1.5,
                         onSelectedItemChanged: (index) {
+                          HapticFeedback.selectionClick();
                           setState(() {
                             _selectedHour = (index % 24 + 24) % 24;
                           });
@@ -205,12 +211,15 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
                           children: List.generate(24, (i) {
                             final isSelected = i == _selectedHour;
                             return Center(
-                              child: Text(
-                                i.toString().padLeft(2, '0'),
-                                style: TextStyle(
-                                  fontSize: isSelected ? 28 : 20,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  color: isSelected ? palette.textPrimary : palette.textMuted,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  i.toString().padLeft(2, '0'),
+                                  style: TextStyle(
+                                    fontSize: isSelected ? 28 : 20,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    color: isSelected ? palette.textPrimary : palette.textMuted,
+                                  ),
                                 ),
                               ),
                             );
@@ -237,11 +246,12 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
                       width: 90,
                       child: ListWheelScrollView.useDelegate(
                         controller: _minuteController,
-                        itemExtent: _itemExtent,
+                        itemExtent: scaledItemExtent,
                         physics: const FixedExtentScrollPhysics(),
                         perspective: 0.003,
                         diameterRatio: 1.5,
                         onSelectedItemChanged: (index) {
+                          HapticFeedback.selectionClick();
                           setState(() {
                             _selectedMinute = (index % 60 + 60) % 60;
                           });
@@ -250,12 +260,15 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
                           children: List.generate(60, (i) {
                             final isSelected = i == _selectedMinute;
                             return Center(
-                              child: Text(
-                                i.toString().padLeft(2, '0'),
-                                style: TextStyle(
-                                  fontSize: isSelected ? 28 : 20,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                  color: isSelected ? palette.textPrimary : palette.textMuted,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  i.toString().padLeft(2, '0'),
+                                  style: TextStyle(
+                                    fontSize: isSelected ? 28 : 20,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    color: isSelected ? palette.textPrimary : palette.textMuted,
+                                  ),
                                 ),
                               ),
                             );
@@ -306,6 +319,7 @@ class _TimeWheelPickerDialogState extends State<TimeWheelPickerDialog> {
             ],
           ),
         ],
+      ),
       ),
     );
   }

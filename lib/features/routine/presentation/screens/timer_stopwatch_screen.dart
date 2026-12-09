@@ -3,38 +3,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/timer_preset_item.dart';
 import '../../../../core/services/local_storage_service.dart';
-import '../../../../core/services/notification_service.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_provider.dart';
-import '../providers/routine_provider.dart';
+import '../providers/timer_provider.dart';
 
 class TimerStopwatchScreen extends ConsumerStatefulWidget {
   const TimerStopwatchScreen({super.key});
 
   @override
-  ConsumerState<TimerStopwatchScreen> createState() => _TimerStopwatchScreenState();
+  ConsumerState<TimerStopwatchScreen> createState() =>
+      _TimerStopwatchScreenState();
 }
 
 class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
-
-  // ESTADO DO TEMPORIZADOR (TIMER)
-  int _timerTotalSeconds = 300; // 5 minutos padrão
-  int _timerRemainingSeconds = 300;
-  bool _isTimerRunning = false;
-  Timer? _timerCountdown;
   List<TimerPresetItem> _presets = TimerPresetItem.defaultPresets;
-
-  // ESTADO DO CRONÔMETRO (STOPWATCH)
-  final Stopwatch _stopwatch = Stopwatch();
-  Timer? _stopwatchTimer;
-  final List<int> _lapsMilliseconds = [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 2, vsync: this);
     _loadCustomPresets();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(timerStopwatchProvider.notifier).syncFromClock();
+    });
   }
 
   Future<void> _loadCustomPresets() async {
@@ -45,477 +39,183 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(timerStopwatchProvider.notifier).syncFromClock();
+    }
+  }
+
+  @override
   void dispose() {
-    _timerCountdown?.cancel();
-    _stopwatchTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
   }
 
-  // --- MÉTODOS DO TEMPORIZADOR ---
+  Future<void> _showCustomDurationDialog(AppPaletteData palette) async {
+    final timerState = ref.read(timerStopwatchProvider);
+    if (timerState.isTimerRunning) return;
 
-  void _setTimerDuration(int seconds) {
-    if (_isTimerRunning) return;
-    setState(() {
-      _timerTotalSeconds = seconds;
-      _timerRemainingSeconds = seconds;
-    });
-  }
+    final result = await showDialog<int>(
+      context: context,
+      builder: (_) => _CustomDurationDialog(
+        initialSeconds: timerState.totalSeconds,
+        palette: palette,
+      ),
+    );
 
-  void _toggleTimer() {
-    if (_isTimerRunning) {
-      _timerCountdown?.cancel();
-      setState(() => _isTimerRunning = false);
-    } else {
-      if (_timerRemainingSeconds <= 0) {
-        _timerRemainingSeconds = _timerTotalSeconds;
-      }
-      setState(() => _isTimerRunning = true);
-      _timerCountdown = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (_timerRemainingSeconds > 1) {
-          setState(() => _timerRemainingSeconds--);
-        } else {
-          timer.cancel();
-          setState(() {
-            _timerRemainingSeconds = 0;
-            _isTimerRunning = false;
-          });
-          _onTimerFinished();
-        }
-      });
+    if (result != null && result > 0 && mounted) {
+      ref
+          .read(timerStopwatchProvider.notifier)
+          .setDuration(result, presetId: null);
     }
   }
 
-  void _resetTimer() {
-    _timerCountdown?.cancel();
-    setState(() {
-      _isTimerRunning = false;
-      _timerRemainingSeconds = _timerTotalSeconds;
-    });
+  Future<void> _showAddPresetDialog(AppPaletteData palette) async {
+    final newPreset = await showDialog<TimerPresetItem>(
+      context: context,
+      builder: (_) => _AddPresetDialog(palette: palette),
+    );
+
+    if (newPreset != null && mounted) {
+      final updated = [..._presets, newPreset];
+      await LocalStorageService.saveTimerPresets(updated);
+      if (mounted) {
+        setState(() => _presets = updated);
+        ref
+            .read(timerStopwatchProvider.notifier)
+            .setDuration(newPreset.totalSeconds, presetId: newPreset.id);
+      }
+    }
   }
 
-  Future<void> _onTimerFinished() async {
-    ref.read(focusTimeTodayProvider.notifier).addSeconds(_timerTotalSeconds);
-    await NotificationService().showNotification(
-      id: 777777,
-      title: 'Tempo Esgotado! ⏱️',
-      body: 'O temporizador do appRoutine finalizou.',
-    );
-    if (!mounted) return;
-    showDialog(
+  Future<void> _confirmDeletePreset(
+    TimerPresetItem preset,
+    AppPaletteData palette,
+  ) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Temporizador Finalizado! ⏱️'),
-        content: const Text('O tempo configurado acabou com sucesso.'),
+        title: const Text('Excluir Preset?'),
+        content: Text('Deseja remover o preset "${preset.name}"?'),
         actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Excluir',
+              style: TextStyle(color: Colors.redAccent),
+            ),
           ),
         ],
       ),
     );
-  }
-
-  Future<void> _showCustomDurationDialog(dynamic palette) async {
-    if (_isTimerRunning) return;
-
-    int selectedMin = _timerTotalSeconds ~/ 60;
-    int selectedSec = _timerTotalSeconds % 60;
-    final minController = TextEditingController(text: selectedMin.toString());
-    final secController = TextEditingController(text: selectedSec.toString().padLeft(2, '0'));
-
-    final result = await showDialog<int>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: palette.surface,
-              title: Text(
-                'Definir Tempo',
-                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Escolha a duração exata do temporizador:',
-                    style: TextStyle(fontSize: 12, color: palette.textMuted),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Minutos
-                      Column(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_up),
-                            onPressed: () {
-                              setDialogState(() {
-                                selectedMin = (selectedMin + 1).clamp(0, 360);
-                                minController.text = selectedMin.toString();
-                              });
-                            },
-                          ),
-                          SizedBox(
-                            width: 60,
-                            child: TextField(
-                              controller: minController,
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: palette.textPrimary,
-                              ),
-                              onChanged: (val) {
-                                final n = int.tryParse(val) ?? 0;
-                                selectedMin = n.clamp(0, 360);
-                              },
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_down),
-                            onPressed: () {
-                              setDialogState(() {
-                                selectedMin = (selectedMin - 1).clamp(0, 360);
-                                minController.text = selectedMin.toString();
-                              });
-                            },
-                          ),
-                          Text('min', style: TextStyle(fontSize: 11, color: palette.textMuted)),
-                        ],
-                      ),
-                      Text(
-                        ' : ',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                          color: palette.primary,
-                        ),
-                      ),
-                      // Segundos
-                      Column(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_up),
-                            onPressed: () {
-                              setDialogState(() {
-                                selectedSec = (selectedSec + 5) % 60;
-                                secController.text = selectedSec.toString().padLeft(2, '0');
-                              });
-                            },
-                          ),
-                          SizedBox(
-                            width: 60,
-                            child: TextField(
-                              controller: secController,
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.bold,
-                                color: palette.textPrimary,
-                              ),
-                              onChanged: (val) {
-                                final n = int.tryParse(val) ?? 0;
-                                selectedSec = n.clamp(0, 59);
-                              },
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.keyboard_arrow_down),
-                            onPressed: () {
-                              setDialogState(() {
-                                selectedSec = (selectedSec - 5 + 60) % 60;
-                                secController.text = selectedSec.toString().padLeft(2, '0');
-                              });
-                            },
-                          ),
-                          Text('seg', style: TextStyle(fontSize: 11, color: palette.textMuted)),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Quick add chips inside dialog (+1m, +5m, +15m)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      ActionChip(
-                        label: const Text('+1m'),
-                        onPressed: () {
-                          setDialogState(() {
-                            selectedMin = (selectedMin + 1).clamp(0, 360);
-                            minController.text = selectedMin.toString();
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        label: const Text('+5m'),
-                        onPressed: () {
-                          setDialogState(() {
-                            selectedMin = (selectedMin + 5).clamp(0, 360);
-                            minController.text = selectedMin.toString();
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        label: const Text('+15m'),
-                        onPressed: () {
-                          setDialogState(() {
-                            selectedMin = (selectedMin + 15).clamp(0, 360);
-                            minController.text = selectedMin.toString();
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    final total = (selectedMin * 60) + selectedSec;
-                    Navigator.pop(ctx, total > 0 ? total : 60);
-                  },
-                  child: const Text('Confirmar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (result != null && result > 0) {
-      _setTimerDuration(result);
+    if (confirmed == true && mounted) {
+      final updated = _presets.where((p) => p.id != preset.id).toList();
+      await LocalStorageService.saveTimerPresets(updated);
+      if (mounted) {
+        setState(() => _presets = updated);
+      }
     }
   }
 
-  Future<void> _showAddPresetDialog(dynamic palette) async {
-    final nameController = TextEditingController();
-    int min = 15;
-    int sec = 0;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dContext, setDialogState) {
-            return AlertDialog(
-              backgroundColor: palette.surface,
-              title: Text(
-                'Criar Preset',
-                style: TextStyle(color: palette.textPrimary, fontWeight: FontWeight.bold),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameController,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome do Preset',
-                      hintText: 'Ex: Foco 20m, Chá, Meditação...',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Minutos
-                      Column(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.arrow_drop_up),
-                            onPressed: () => setDialogState(() => min = (min + 1).clamp(0, 360)),
-                          ),
-                          Text(
-                            '${min}m',
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: palette.textPrimary),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.arrow_drop_down),
-                            onPressed: () => setDialogState(() => min = (min - 1).clamp(0, 360)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 20),
-                      // Segundos
-                      Column(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.arrow_drop_up),
-                            onPressed: () => setDialogState(() => sec = (sec + 5) % 60),
-                          ),
-                          Text(
-                            '${sec}s',
-                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: palette.textPrimary),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.arrow_drop_down),
-                            onPressed: () => setDialogState(() => sec = (sec - 5 + 60) % 60),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    final nav = Navigator.of(ctx);
-                    final name = nameController.text.trim();
-                    final total = (min * 60) + sec;
-                    if (total <= 0) return;
-                    final displayName = name.isNotEmpty ? name : '${min}m ${sec > 0 ? "${sec}s" : ""}';
-                    final newPreset = TimerPresetItem(
-                      id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
-                      name: displayName,
-                      totalSeconds: total,
-                      isDefault: false,
-                    );
-                    final updated = List<TimerPresetItem>.from(_presets)..add(newPreset);
-                    await LocalStorageService.saveTimerPresets(updated);
-                    if (mounted) {
-                      setState(() {
-                        _presets = updated;
-                        _setTimerDuration(total);
-                      });
-                      nav.pop();
-                    }
-                  },
-                  child: const Text('Salvar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // --- MÉTODOS DO CRONÔMETRO ---
-
-  void _toggleStopwatch() {
-    if (_stopwatch.isRunning) {
-      _stopwatch.stop();
-      _stopwatchTimer?.cancel();
-      setState(() {});
-    } else {
-      _stopwatch.start();
-      _stopwatchTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
-        setState(() {});
-      });
-    }
-  }
-
-  void _recordLap() {
-    if (_stopwatch.elapsedMilliseconds <= 0) return;
-    setState(() {
-      _lapsMilliseconds.insert(0, _stopwatch.elapsedMilliseconds);
-    });
-  }
-
-  void _resetStopwatch() {
-    _stopwatch.stop();
-    _stopwatch.reset();
-    _stopwatchTimer?.cancel();
-    setState(() {
-      _lapsMilliseconds.clear();
-    });
-  }
-
-  String _formatMilliseconds(int ms) {
-    final minutes = (ms ~/ 60000).toString().padLeft(2, '0');
-    final seconds = ((ms % 60000) ~/ 1000).toString().padLeft(2, '0');
-    final hundredths = ((ms % 1000) ~/ 10).toString().padLeft(2, '0');
-    return '$minutes:$seconds.$hundredths';
+  String _formatMilliseconds(int milliseconds) {
+    final int hundreds = (milliseconds / 10).truncate() % 100;
+    final int seconds = (milliseconds / 1000).truncate() % 60;
+    final int minutes = (milliseconds / 60000).truncate();
+    final minStr = minutes.toString().padLeft(2, '0');
+    final secStr = seconds.toString().padLeft(2, '0');
+    final hunStr = hundreds.toString().padLeft(2, '0');
+    return '$minStr:$secStr.$hunStr';
   }
 
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(currentPaletteProvider);
+    final timerState = ref.watch(timerStopwatchProvider);
+
+    ref.listen<int>(
+      timerStopwatchProvider.select((s) => s.completionEventCounter),
+      (prev, next) {
+        if (prev != null && next > prev && mounted) {
+          showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Temporizador Finalizado!'),
+              content: const Text('O tempo configurado acabou com sucesso.'),
+              actions: [
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+        }
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ferramentas de Tempo'),
+        title: const Text('Timer & Cronômetro'),
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: palette.primary,
           labelColor: palette.primary,
           unselectedLabelColor: palette.textMuted,
           tabs: const [
-            Tab(icon: Icon(Icons.hourglass_bottom), text: 'Temporizador'),
-            Tab(icon: Icon(Icons.timer_outlined), text: 'Cronômetro'),
+            Tab(icon: Icon(Icons.timer_outlined), text: 'Temporizador'),
+            Tab(icon: Icon(Icons.av_timer), text: 'Cronômetro'),
           ],
         ),
       ),
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildTimerView(palette),
-          _buildStopwatchView(palette),
+          _buildTimerView(palette, timerState),
+          _buildStopwatchView(palette, timerState),
         ],
       ),
     );
   }
 
-  // --- VIEW TEMPORIZADOR ---
-
-  Widget _buildTimerView(dynamic palette) {
-    final progress = _timerTotalSeconds > 0
-        ? _timerRemainingSeconds / _timerTotalSeconds
+  Widget _buildTimerView(
+    AppPaletteData palette,
+    TimerStopwatchState timerState,
+  ) {
+    final notifier = ref.read(timerStopwatchProvider.notifier);
+    final double progress = timerState.totalSeconds > 0
+        ? (timerState.remainingSeconds / timerState.totalSeconds).clamp(0.0, 1.0)
         : 0.0;
 
-    final minutes = (_timerRemainingSeconds ~/ 60).toString().padLeft(2, '0');
-    final seconds = (_timerRemainingSeconds % 60).toString().padLeft(2, '0');
+    final minutes = (timerState.remainingSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (timerState.remainingSeconds % 60).toString().padLeft(2, '0');
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
         children: [
-          const SizedBox(height: 10),
-          // Presets Rápidos
+          // Cabeçalho de Presets + Botão + Novo Preset
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'PRESETS DO TEMPORIZADOR',
+                'Presets Rápidos',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.bold,
-                  color: palette.textMuted,
-                  letterSpacing: 0.5,
+                  color: palette.textSecondary,
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _showAddPresetDialog(palette),
-                icon: Icon(Icons.add, size: 15, color: palette.primary),
-                label: Text(
-                  'Novo Preset',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: palette.primary,
-                  ),
-                ),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                ),
+                onPressed: timerState.isTimerRunning
+                    ? null
+                    : () => _showAddPresetDialog(palette),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                label: const Text('Novo Preset', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -526,17 +226,21 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
             alignment: WrapAlignment.center,
             children: [
               for (final preset in _presets)
-                _buildPresetChip(preset, palette),
+                _buildPresetChip(preset, palette, timerState),
             ],
           ),
-          const SizedBox(height: 35),
+          const SizedBox(height: 28),
 
-          // Mostrador Circular com Progresso e Toque para Escolha de Tempo Arbitrário
+          // Mostrador Circular com FittedBox para nunca cortar 360:00
           InkWell(
-            onTap: _isTimerRunning ? null : () => _showCustomDurationDialog(palette),
+            onTap: timerState.isTimerRunning
+                ? null
+                : () => _showCustomDurationDialog(palette),
             borderRadius: BorderRadius.circular(110),
             child: Tooltip(
-              message: _isTimerRunning ? 'Pause para alterar o tempo' : 'Toque para escolher o tempo',
+              message: timerState.isTimerRunning
+                  ? 'Pause para alterar o tempo'
+                  : 'Toque para escolher o tempo',
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -550,46 +254,90 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
                       valueColor: AlwaysStoppedAnimation<Color>(palette.primary),
                     ),
                   ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '$minutes:$seconds',
-                            style: TextStyle(
-                              fontSize: 48,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 2,
-                              color: palette.textPrimary,
-                            ),
+                  SizedBox(
+                    width: 184,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '$minutes:$seconds',
+                                style: TextStyle(
+                                  fontSize: 46,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 2,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              if (!timerState.isTimerRunning) ...[
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.edit,
+                                  size: 16,
+                                  color: palette.textMuted,
+                                ),
+                              ],
+                            ],
                           ),
-                          if (!_isTimerRunning) ...[
-                            const SizedBox(width: 4),
-                            Icon(Icons.edit, size: 16, color: palette.textMuted),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _isTimerRunning
-                            ? 'EM CONTAGEM'
-                            : 'TOQUE PARA DEFINIR TEMPO',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: _isTimerRunning ? palette.primary : palette.textMuted,
-                          letterSpacing: 0.8,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          timerState.isTimerRunning
+                              ? 'EM CONTAGEM (ATIVO EM 2º PLANO)'
+                              : 'TOQUE PARA DEFINIR TEMPO',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: timerState.isTimerRunning
+                                ? palette.primary
+                                : palette.textMuted,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 24),
+
+          // Opção de contabilizar no Tempo de Foco
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 18, color: palette.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Contabilizar no Tempo de Foco',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                Switch.adaptive(
+                  value: timerState.countsAsFocus,
+                  onChanged: (val) => notifier.setCountsAsFocus(val),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
 
           // Botões de Ação
           Row(
@@ -599,20 +347,28 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
                 iconSize: 32,
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Reiniciar',
-                onPressed: _resetTimer,
+                onPressed: () => notifier.resetTimer(),
                 color: palette.textSecondary,
               ),
               const SizedBox(width: 24),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
                 ),
-                onPressed: _toggleTimer,
-                icon: Icon(_isTimerRunning ? Icons.pause : Icons.play_arrow, size: 26),
+                onPressed: () => notifier.toggleTimer(),
+                icon: Icon(
+                  timerState.isTimerRunning ? Icons.pause : Icons.play_arrow,
+                  size: 26,
+                ),
                 label: Text(
-                  _isTimerRunning ? 'PAUSAR' : 'INICIAR',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  timerState.isTimerRunning ? 'PAUSAR' : 'INICIAR',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
                 ),
               ),
             ],
@@ -622,66 +378,75 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
     );
   }
 
-  Widget _buildPresetChip(TimerPresetItem preset, dynamic palette) {
-    final isSelected = _timerTotalSeconds == preset.totalSeconds;
-    return GestureDetector(
-      onLongPress: preset.isDefault
-          ? null
-          : () async {
-              final del = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Excluir Preset?'),
-                  content: Text('Deseja remover o preset "${preset.name}"?'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Excluir', style: TextStyle(color: Colors.redAccent)),
-                    ),
-                  ],
-                ),
-              );
-              if (del == true && mounted) {
-                final updated = _presets.where((p) => p.id != preset.id).toList();
-                await LocalStorageService.saveTimerPresets(updated);
-                setState(() => _presets = updated);
-              }
-            },
-      child: ChoiceChip(
+  Widget _buildPresetChip(
+    TimerPresetItem preset,
+    AppPaletteData palette,
+    TimerStopwatchState timerState,
+  ) {
+    final isSelected = timerState.selectedPresetId != null
+        ? timerState.selectedPresetId == preset.id
+        : timerState.totalSeconds == preset.totalSeconds;
+
+    if (preset.isDefault) {
+      return ChoiceChip(
         label: Text(preset.name),
         selected: isSelected,
-        onSelected: _isTimerRunning ? null : (_) => _setTimerDuration(preset.totalSeconds),
+        onSelected: timerState.isTimerRunning
+            ? null
+            : (_) => ref
+                .read(timerStopwatchProvider.notifier)
+                .setDuration(preset.totalSeconds, presetId: preset.id),
         selectedColor: palette.primary,
         backgroundColor: palette.surface,
         labelStyle: TextStyle(
           fontSize: 12,
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          color: isSelected
-              ? palette.onPrimary
-              : palette.textPrimary,
+          color: isSelected ? palette.onPrimary : palette.textPrimary,
         ),
+      );
+    }
+
+    return InputChip(
+      label: Text(preset.name),
+      selected: isSelected,
+      onSelected: timerState.isTimerRunning
+          ? null
+          : (_) => ref
+              .read(timerStopwatchProvider.notifier)
+              .setDuration(preset.totalSeconds, presetId: preset.id),
+      onDeleted: timerState.isTimerRunning
+          ? null
+          : () => _confirmDeletePreset(preset, palette),
+      deleteIconColor: isSelected ? palette.onPrimary : palette.textMuted,
+      selectedColor: palette.primary,
+      backgroundColor: palette.surface,
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+        color: isSelected ? palette.onPrimary : palette.textPrimary,
       ),
     );
   }
 
   // --- VIEW CRONÔMETRO ---
 
-  Widget _buildStopwatchView(dynamic palette) {
-    final formattedTime = _formatMilliseconds(_stopwatch.elapsedMilliseconds);
+  Widget _buildStopwatchView(
+    AppPaletteData palette,
+    TimerStopwatchState timerState,
+  ) {
+    final notifier = ref.read(timerStopwatchProvider.notifier);
+    final laps = timerState.lapsMilliseconds;
+    final hasElapsed =
+        timerState.isStopwatchRunning || timerState.stopwatchBaseMs > 0;
 
-    // Identificar melhor e pior volta se houver pelo menos 2 voltas
     int? bestLapIndex;
     int? worstLapIndex;
 
-    if (_lapsMilliseconds.length >= 2) {
+    if (laps.length >= 2) {
       final lapDiffs = <int>[];
-      for (int i = 0; i < _lapsMilliseconds.length; i++) {
-        final current = _lapsMilliseconds[i];
-        final next = (i == _lapsMilliseconds.length - 1) ? 0 : _lapsMilliseconds[i + 1];
+      for (int i = 0; i < laps.length; i++) {
+        final current = laps[i];
+        final next = (i == laps.length - 1) ? 0 : laps[i + 1];
         lapDiffs.add(current - next);
       }
 
@@ -706,49 +471,48 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
       padding: const EdgeInsets.all(20),
       child: Column(
         children: [
-          const SizedBox(height: 20),
-          // Display Digital Grande
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: palette.border),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              formattedTime,
-              style: TextStyle(
-                fontSize: 44,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'monospace',
-                letterSpacing: 2,
-                color: palette.textPrimary,
-              ),
-            ),
+          const SizedBox(height: 16),
+          // Display isolado para evitar rebuild da tela inteira durante a contagem
+          _StopwatchClockCard(
+            palette: palette,
+            isRunning: timerState.isStopwatchRunning,
+            baseMs: timerState.stopwatchBaseMs,
+            startedAt: timerState.stopwatchStartedAt,
+            formatter: _formatMilliseconds,
           ),
           const SizedBox(height: 24),
 
           // Botões de Controle
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
             children: [
               OutlinedButton.icon(
-                // Permite clicar no botão "Volta" mesmo com o cronometro pausado
-                onPressed: _stopwatch.elapsedMilliseconds > 0 ? _recordLap : null,
+                // Só permite marcar volta enquanto estiver rodando (impede splits 00:00.00 falsos)
+                onPressed:
+                    timerState.isStopwatchRunning ? notifier.recordLap : null,
                 icon: const Icon(Icons.flag_outlined, size: 20),
                 label: const Text('Volta'),
               ),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
                 ),
-                onPressed: _toggleStopwatch,
-                icon: Icon(_stopwatch.isRunning ? Icons.pause : Icons.play_arrow, size: 22),
-                label: Text(_stopwatch.isRunning ? 'Pausar' : 'Iniciar'),
+                onPressed: notifier.toggleStopwatch,
+                icon: Icon(
+                  timerState.isStopwatchRunning ? Icons.pause : Icons.play_arrow,
+                  size: 22,
+                ),
+                label: Text(
+                  timerState.isStopwatchRunning ? 'Pausar' : 'Iniciar',
+                ),
               ),
               OutlinedButton.icon(
-                onPressed: _stopwatch.elapsedMilliseconds > 0 ? _resetStopwatch : null,
+                onPressed: hasElapsed ? notifier.resetStopwatch : null,
                 icon: const Icon(Icons.refresh, size: 20),
                 label: const Text('Zerar'),
               ),
@@ -758,21 +522,21 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
 
           // Lista de Voltas
           Expanded(
-            child: _lapsMilliseconds.isEmpty
+            child: laps.isEmpty
                 ? Center(
                     child: Text(
-                      'Pressione "Volta" a qualquer momento para marcar parciais.',
+                      'Pressione "Volta" durante a contagem para marcar parciais.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: palette.textMuted),
                     ),
                   )
                 : ListView.builder(
-                    itemCount: _lapsMilliseconds.length,
+                    itemCount: laps.length,
                     itemBuilder: (context, index) {
-                      final lapNum = _lapsMilliseconds.length - index;
-                      final totalMs = _lapsMilliseconds[index];
-                      final prevMs = (index == _lapsMilliseconds.length - 1)
-                          ? 0
-                          : _lapsMilliseconds[index + 1];
+                      final lapNum = laps.length - index;
+                      final totalMs = laps[index];
+                      final prevMs =
+                          (index == laps.length - 1) ? 0 : laps[index + 1];
                       final splitMs = totalMs - prevMs;
 
                       Color? highlightColor;
@@ -788,7 +552,10 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: palette.surface,
                           borderRadius: BorderRadius.circular(10),
@@ -798,53 +565,56 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
                           ),
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                Text(
-                                  'Volta $lapNum',
+                            Text(
+                              'Volta $lapNum',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            if (badgeText != null) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: highlightColor!.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  badgeText,
                                   style: TextStyle(
+                                    fontSize: 9.5,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: palette.textPrimary,
+                                    color: highlightColor,
                                   ),
                                 ),
-                                if (badgeText != null) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: highlightColor!.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      badgeText,
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                        color: highlightColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
+                              ),
+                            ],
+                            const Spacer(),
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  _formatMilliseconds(splitMs),
+                                  '+${_formatMilliseconds(splitMs)}',
                                   style: TextStyle(
+                                    fontSize: 13,
                                     fontWeight: FontWeight.bold,
                                     fontFamily: 'monospace',
-                                    fontSize: 13,
-                                    color: highlightColor ?? palette.textPrimary,
+                                    color: highlightColor ?? palette.primary,
                                   ),
                                 ),
                                 Text(
-                                  'Total: ${_formatMilliseconds(totalMs)}',
-                                  style: TextStyle(fontSize: 10, color: palette.textMuted),
+                                  _formatMilliseconds(totalMs),
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontFamily: 'monospace',
+                                    color: palette.textMuted,
+                                  ),
                                 ),
                               ],
                             ),
@@ -856,6 +626,372 @@ class _TimerStopwatchScreenState extends ConsumerState<TimerStopwatchScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Widget isolado para atualizar o visor do cronômetro sem reconstruir a tela toda.
+class _StopwatchClockCard extends StatefulWidget {
+  final AppPaletteData palette;
+  final bool isRunning;
+  final int baseMs;
+  final DateTime? startedAt;
+  final String Function(int ms) formatter;
+
+  const _StopwatchClockCard({
+    required this.palette,
+    required this.isRunning,
+    required this.baseMs,
+    required this.startedAt,
+    required this.formatter,
+  });
+
+  @override
+  State<_StopwatchClockCard> createState() => _StopwatchClockCardState();
+}
+
+class _StopwatchClockCardState extends State<_StopwatchClockCard> {
+  Timer? _displayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _StopwatchClockCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isRunning != widget.isRunning) {
+      _syncTimer();
+    }
+  }
+
+  void _syncTimer() {
+    _displayTimer?.cancel();
+    if (widget.isRunning) {
+      _displayTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _displayTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    int elapsedMs = widget.baseMs;
+    if (widget.isRunning && widget.startedAt != null) {
+      final delta = DateTime.now().difference(widget.startedAt!).inMilliseconds;
+      if (delta > 0) elapsedMs += delta;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      decoration: BoxDecoration(
+        color: widget.palette.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: widget.palette.border),
+      ),
+      alignment: Alignment.center,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          widget.formatter(elapsedMs),
+          style: TextStyle(
+            fontSize: 44,
+            fontWeight: FontWeight.bold,
+            fontFamily: 'monospace',
+            letterSpacing: 2,
+            color: widget.palette.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomDurationDialog extends StatefulWidget {
+  final int initialSeconds;
+  final AppPaletteData palette;
+
+  const _CustomDurationDialog({
+    required this.initialSeconds,
+    required this.palette,
+  });
+
+  @override
+  State<_CustomDurationDialog> createState() => _CustomDurationDialogState();
+}
+
+class _CustomDurationDialogState extends State<_CustomDurationDialog> {
+  late int _selectedMin;
+  late int _selectedSec;
+  late TextEditingController _minController;
+  late TextEditingController _secController;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedMin = widget.initialSeconds ~/ 60;
+    _selectedSec = widget.initialSeconds % 60;
+    _minController = TextEditingController(text: _selectedMin.toString());
+    _secController =
+        TextEditingController(text: _selectedSec.toString().padLeft(2, '0'));
+  }
+
+  @override
+  void dispose() {
+    _minController.dispose();
+    _secController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    return AlertDialog(
+      backgroundColor: palette.surface,
+      title: Text(
+        'Definir Tempo',
+        style: TextStyle(
+          color: palette.textPrimary,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Escolha a duração exata do temporizador:',
+            style: TextStyle(fontSize: 12, color: palette.textMuted),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Column(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_up),
+                    onPressed: () {
+                      setState(() {
+                        _selectedMin = (_selectedMin + 1).clamp(0, 360);
+                        _minController.text = _selectedMin.toString();
+                      });
+                    },
+                  ),
+                  SizedBox(
+                    width: 64,
+                    child: TextField(
+                      controller: _minController,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                      onChanged: (val) {
+                        _selectedMin = (int.tryParse(val) ?? 0).clamp(0, 360);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_down),
+                    onPressed: () {
+                      setState(() {
+                        _selectedMin = (_selectedMin - 1).clamp(0, 360);
+                        _minController.text = _selectedMin.toString();
+                      });
+                    },
+                  ),
+                  Text('min', style: TextStyle(fontSize: 11, color: palette.textMuted)),
+                ],
+              ),
+              Text(
+                ' : ',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: palette.primary,
+                ),
+              ),
+              Column(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_up),
+                    onPressed: () {
+                      setState(() {
+                        _selectedSec = (_selectedSec + 5) % 60;
+                        _secController.text = _selectedSec.toString().padLeft(2, '0');
+                      });
+                    },
+                  ),
+                  SizedBox(
+                    width: 64,
+                    child: TextField(
+                      controller: _secController,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: palette.textPrimary,
+                      ),
+                      onChanged: (val) {
+                        _selectedSec = (int.tryParse(val) ?? 0).clamp(0, 59);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_down),
+                    onPressed: () {
+                      setState(() {
+                        _selectedSec = (_selectedSec - 5 + 60) % 60;
+                        _secController.text = _selectedSec.toString().padLeft(2, '0');
+                      });
+                    },
+                  ),
+                  Text('seg', style: TextStyle(fontSize: 11, color: palette.textMuted)),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              ActionChip(
+                label: const Text('+1m'),
+                onPressed: () {
+                  setState(() {
+                    _selectedMin = (_selectedMin + 1).clamp(0, 360);
+                    _minController.text = _selectedMin.toString();
+                  });
+                },
+              ),
+              ActionChip(
+                label: const Text('+5m'),
+                onPressed: () {
+                  setState(() {
+                    _selectedMin = (_selectedMin + 5).clamp(0, 360);
+                    _minController.text = _selectedMin.toString();
+                  });
+                },
+              ),
+              ActionChip(
+                label: const Text('+15m'),
+                onPressed: () {
+                  setState(() {
+                    _selectedMin = (_selectedMin + 15).clamp(0, 360);
+                    _minController.text = _selectedMin.toString();
+                  });
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final total = (_selectedMin * 60) + _selectedSec;
+            if (total > 0) Navigator.pop(context, total);
+          },
+          child: const Text('Aplicar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddPresetDialog extends StatefulWidget {
+  final AppPaletteData palette;
+
+  const _AddPresetDialog({required this.palette});
+
+  @override
+  State<_AddPresetDialog> createState() => _AddPresetDialogState();
+}
+
+class _AddPresetDialogState extends State<_AddPresetDialog> {
+  final _nameController = TextEditingController();
+  final _minController = TextEditingController(text: '15');
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _minController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    return AlertDialog(
+      backgroundColor: palette.surface,
+      title: Text(
+        'Novo Preset',
+        style: TextStyle(
+          color: palette.textPrimary,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Nome do Preset',
+              hintText: 'Ex: Leitura, Alongamento...',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _minController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Duração (minutos)',
+              hintText: '15',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancelar', style: TextStyle(color: palette.textMuted)),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = _nameController.text.trim();
+            final mins = (int.tryParse(_minController.text.trim()) ?? 0)
+                .clamp(1, 360);
+            if (name.isEmpty) return;
+            Navigator.pop(
+              context,
+              TimerPresetItem(
+                id: 'p_custom_${DateTime.now().millisecondsSinceEpoch}',
+                name: name,
+                totalSeconds: mins * 60,
+                isDefault: false,
+              ),
+            );
+          },
+          child: const Text('Salvar'),
+        ),
+      ],
     );
   }
 }

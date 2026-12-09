@@ -821,6 +821,46 @@ class NotificationService {
     );
   }
 
+  /// Agenda notificação de fim de Temporizador no canal de Lembrete (não abre tela de alarme)
+  Future<void> scheduleTimerNotification(DateTime targetEndTime) async {
+    await initialize();
+    final now = DateTime.now();
+    if (!targetEndTime.isAfter(now)) return;
+
+    final canExact = await canScheduleExact();
+    final scheduleMode = _resolveScheduleMode(isAlarm: false, canExact: canExact);
+    final tzTarget = tz.TZDateTime.from(targetEndTime, tz.local);
+
+    await _notificationsPlugin.cancel(777777);
+    await _notificationsPlugin.zonedSchedule(
+      777777,
+      'Tempo Esgotado!',
+      'Seu temporizador no appRoutine foi concluido.',
+      tzTarget,
+      _buildNotificationDetails(
+        'Tempo Esgotado!',
+        isAlarm: false,
+        allowSnooze: false,
+      ),
+      androidScheduleMode: scheduleMode,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: const AlarmNotificationPayload(
+        routineId: 777777,
+        title: 'Tempo Esgotado!',
+        body: 'Seu temporizador no appRoutine foi concluido.',
+        isAlarm: false,
+      ).toJsonString(),
+    );
+  }
+
+  /// Cancela notificação agendada de fim de Temporizador
+  Future<void> cancelTimerNotification() async {
+    try {
+      await _notificationsPlugin.cancel(777777);
+    } catch (_) {}
+  }
+
   /// Retorna lista de agendamentos pendentes ativos no sistema operacional
   Future<List<PendingNotificationRequest>> getPendingNotifications() async {
     await initialize();

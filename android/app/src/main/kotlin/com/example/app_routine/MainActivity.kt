@@ -65,6 +65,17 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                 }
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    }
+                }
                 "startAlarmAudio" -> {
                     val initialVolume = (call.argument<Double>("initialVolume") ?: 1.0)
                         .toFloat()
