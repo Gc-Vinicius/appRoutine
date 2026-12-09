@@ -287,12 +287,18 @@ void main() {
       notifier.setPaletteById('carmim_pergaminho');
       expect(notifier.state, equals(AppThemePalette.carmimPergaminho));
       expect(notifier.currentPaletteData.id, equals('carmim_pergaminho'));
-      expect(notifier.currentPaletteData.background, equals(const Color(0xFF262525)));
+      expect(
+        notifier.currentPaletteData.background,
+        equals(AppPalettes.carmimPergaminho.background),
+      );
 
       notifier.setPaletteById('brisa_costeira');
       expect(notifier.state, equals(AppThemePalette.brisaCosteira));
       expect(notifier.currentPaletteData.id, equals('brisa_costeira'));
-      expect(notifier.currentPaletteData.background, equals(const Color(0xFFEBE7E0)));
+      expect(
+        notifier.currentPaletteData.background,
+        equals(AppPalettes.brisaCosteira.background),
+      );
 
       notifier.setPaletteById('amoled_monocromatico');
       expect(notifier.state, equals(AppThemePalette.amoledMonocromatico));

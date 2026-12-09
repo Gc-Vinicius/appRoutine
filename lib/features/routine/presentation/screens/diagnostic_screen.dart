@@ -669,7 +669,7 @@ class DiagnosticScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Backup na Nuvem (Supabase)',
+                    'Backup na Nuvem (Beta)',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
@@ -678,7 +678,7 @@ class DiagnosticScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Modo local ativo. Entre para sincronizar rotinas e hábitos.',
+                    'Modo offline-first ativo. Entre para perfil e sync experimental.',
                     style: TextStyle(fontSize: 11, color: palette.textMuted),
                   ),
                 ],
@@ -760,7 +760,7 @@ class DiagnosticScreen extends ConsumerWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Sincronizar dados agora',
+                tooltip: 'Sincronizar dados agora (Beta)',
                 icon: syncState.isSyncing
                     ? const SizedBox(
                         width: 18,

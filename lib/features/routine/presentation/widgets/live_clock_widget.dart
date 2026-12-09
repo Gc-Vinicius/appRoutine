@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../screens/dedicated_clock_screen.dart';
 import '../../../../core/theme/theme_provider.dart';
 
@@ -14,26 +13,50 @@ class LiveClockWidget extends ConsumerStatefulWidget {
   ConsumerState<LiveClockWidget> createState() => _LiveClockWidgetState();
 }
 
-class _LiveClockWidgetState extends ConsumerState<LiveClockWidget> {
+class _LiveClockWidgetState extends ConsumerState<LiveClockWidget>
+    with WidgetsBindingObserver {
   late DateTime _currentTime;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentTime = DateTime.now();
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() {
-          _currentTime = DateTime.now();
-        });
-      }
+      if (!mounted) return;
+      final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      if (!isCurrentRoute || !TickerMode.of(context)) return;
+      setState(() {
+        _currentTime = DateTime.now();
+      });
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (mounted) {
+        setState(() => _currentTime = DateTime.now());
+      }
+      _startTimer();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -61,8 +84,11 @@ class _LiveClockWidgetState extends ConsumerState<LiveClockWidget> {
   @override
   Widget build(BuildContext context) {
     final palette = ref.watch(currentPaletteProvider);
-    final hoursAndMinutes = DateFormat('HH:mm').format(_currentTime);
-    final secondsStr = DateFormat(':ss').format(_currentTime);
+    final hh = _currentTime.hour.toString().padLeft(2, '0');
+    final mm = _currentTime.minute.toString().padLeft(2, '0');
+    final ss = _currentTime.second.toString().padLeft(2, '0');
+    final hoursAndMinutes = '$hh:$mm';
+    final secondsStr = ':$ss';
     final dateStr = _formatDate(_currentTime);
 
     return Padding(
