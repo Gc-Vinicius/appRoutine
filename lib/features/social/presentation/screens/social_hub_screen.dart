@@ -12,6 +12,8 @@ import '../providers/social_provider.dart';
 import 'add_friend_screen.dart';
 import 'chat_screen.dart';
 import 'create_group_screen.dart';
+import 'create_shared_calendar_screen.dart';
+import 'shared_calendar_detail_screen.dart';
 
 class SocialHubScreen extends ConsumerStatefulWidget {
   const SocialHubScreen({super.key});
@@ -28,7 +30,7 @@ class _SocialHubScreenState extends ConsumerState<SocialHubScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupRealtime();
     });
@@ -86,6 +88,7 @@ class _SocialHubScreenState extends ConsumerState<SocialHubScreen>
     ref.invalidate(mySocialProfileProvider);
     ref.invalidate(friendshipsProvider);
     ref.invalidate(conversationsProvider);
+    ref.invalidate(sharedCalendarsProvider);
   }
 
   @override
@@ -180,6 +183,10 @@ class _SocialHubScreenState extends ConsumerState<SocialHubScreen>
               ),
               text: 'Amigos',
             ),
+            const Tab(
+              icon: Icon(Icons.calendar_month_outlined),
+              text: 'Calendários',
+            ),
           ],
         ),
       ),
@@ -188,6 +195,7 @@ class _SocialHubScreenState extends ConsumerState<SocialHubScreen>
         children: [
           _buildConversationsTab(palette, user.id),
           _buildFriendsTab(palette, user.id),
+          _buildSharedCalendarsTab(palette, user.id),
         ],
       ),
     );
@@ -671,6 +679,136 @@ class _SocialHubScreenState extends ConsumerState<SocialHubScreen>
                     ),
                   ),
               ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSharedCalendarsTab(AppPaletteData palette, String myId) {
+    final calsAsync = ref.watch(sharedCalendarsProvider);
+
+    return RefreshIndicator(
+      onRefresh: _refreshAll,
+      child: calsAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Text(
+              'Não foi possível carregar os calendários compartilhados: $err',
+              style: TextStyle(color: palette.textMuted),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        data: (calendars) {
+          return ListView(
+            padding: const EdgeInsets.all(14),
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const CreateSharedCalendarScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: const Text('Novo Calendário Compartilhado'),
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (calendars.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.calendar_month_outlined,
+                        size: 52,
+                        color: palette.textMuted,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Nenhum calendário compartilhado ainda',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Crie um calendário isolado com 1 amigo ou grupo para combinar eventos sem mexer no seu calendário pessoal.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, color: palette.textMuted),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                for (final cal in calendars)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: palette.border),
+                        ),
+                        leading: Container(
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: palette.surfaceVariant,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            cal.emoji,
+                            style: const TextStyle(fontSize: 22),
+                          ),
+                        ),
+                        title: Text(
+                          cal.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          cal.membersSummaryFor(myId),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: palette.textMuted,
+                        ),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SharedCalendarDetailScreen(
+                                calendarId: cal.id,
+                                title: cal.title,
+                                emoji: cal.emoji,
+                                members: cal.members,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
             ],
           );
         },

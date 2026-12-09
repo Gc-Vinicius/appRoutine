@@ -9,6 +9,7 @@ import '../../../routine/presentation/providers/routine_provider.dart';
 import '../../domain/chat_message_model.dart';
 import '../../domain/friend_profile.dart';
 import '../providers/social_provider.dart';
+import 'create_shared_calendar_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   final String conversationId;
@@ -368,6 +369,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Criar Calendário Compartilhado',
+            icon: const Icon(Icons.calendar_month_outlined),
+            onPressed: () {
+              final otherIds = widget.members
+                  .where((m) => m.id != myId)
+                  .map((m) => m.id)
+                  .toList();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => CreateSharedCalendarScreen(
+                    initialSelectedFriendIds: otherIds,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: Column(
         children: [
