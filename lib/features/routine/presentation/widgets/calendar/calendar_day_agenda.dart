@@ -337,7 +337,8 @@ class CalendarDayAgenda extends StatelessWidget {
     }
 
     return Material(
-      color: Colors.transparent,
+      color: cardBg,
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: () => onToggleCheckin(entry),
         onLongPress: () => onOpenActions(entry),
@@ -345,7 +346,6 @@ class CalendarDayAgenda extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
           decoration: BoxDecoration(
-            color: cardBg,
             borderRadius: BorderRadius.circular(14),
             border: cardBorder,
           ),
@@ -387,22 +387,6 @@ class CalendarDayAgenda extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               _buildStatusBadge(status, accentColor),
-              if (onOpenHistory != null)
-                IconButton(
-                  icon: Icon(
-                    Icons.history_rounded,
-                    size: 18,
-                    color: palette.textMuted,
-                  ),
-                  tooltip: 'Histórico',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 30,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => onOpenHistory?.call(routine),
-                ),
               IconButton(
                 icon: Icon(
                   Icons.more_vert_rounded,
@@ -412,10 +396,9 @@ class CalendarDayAgenda extends StatelessWidget {
                 tooltip: 'Opções',
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(
-                  minWidth: 30,
-                  minHeight: 30,
+                  minWidth: 40,
+                  minHeight: 40,
                 ),
-                visualDensity: VisualDensity.compact,
                 onPressed: () => onOpenActions(entry),
               ),
             ],

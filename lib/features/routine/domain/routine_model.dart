@@ -177,9 +177,9 @@ class RoutineModel {
 
   factory RoutineModel.fromJson(Map<String, dynamic> json) {
     return RoutineModel(
-      id: json['id'] as int?,
-      title: json['title'] as String,
-      body: json['body'] as String,
+      id: (json['id'] as num?)?.toInt(),
+      title: (json['title'] as String?) ?? '',
+      body: (json['body'] as String?) ?? '',
       type: RoutineType.values.firstWhere(
         (t) => t.name == json['type'],
         orElse: () => RoutineType.recurring,
@@ -190,22 +190,26 @@ class RoutineModel {
       ),
       customCategoryName: json['customCategoryName'] as String?,
       customCategoryEmoji: json['customCategoryEmoji'] as String?,
-      hour: json['hour'] as int,
-      minute: json['minute'] as int,
-      weekdays: (json['weekdays'] as List<dynamic>?)?.map((e) => e as int).toList() ?? const [],
-      intervalMinutes: json['intervalMinutes'] as int?,
-      windowStartHour: json['windowStartHour'] as int?,
-      windowEndHour: json['windowEndHour'] as int?,
-      punctualDate: json['punctualDate'] != null
+      hour: (json['hour'] as num?)?.toInt() ?? 8,
+      minute: (json['minute'] as num?)?.toInt() ?? 0,
+      weekdays: (json['weekdays'] as List<dynamic>?)
+              ?.whereType<num>()
+              .map((e) => e.toInt())
+              .toList() ??
+          const [],
+      intervalMinutes: (json['intervalMinutes'] as num?)?.toInt(),
+      windowStartHour: (json['windowStartHour'] as num?)?.toInt(),
+      windowEndHour: (json['windowEndHour'] as num?)?.toInt(),
+      punctualDate: json['punctualDate'] is String
           ? DateTime.tryParse(json['punctualDate'] as String)
           : null,
-      skippedUntil: json['skippedUntil'] != null
+      skippedUntil: json['skippedUntil'] is String
           ? DateTime.tryParse(json['skippedUntil'] as String)
           : null,
       isAlarm: (json['isAlarm'] as bool?) ?? (json['is_alarm'] as bool?) ?? true,
       isOneShot: (json['isOneShot'] as bool?) ?? (json['is_one_shot'] as bool?) ?? false,
-      isActive: json['isActive'] as bool? ?? true,
-      createdAt: json['createdAt'] != null
+      isActive: (json['isActive'] as bool?) ?? (json['is_active'] as bool?) ?? true,
+      createdAt: json['createdAt'] is String
           ? DateTime.tryParse(json['createdAt'] as String) ?? DateTime.now()
           : DateTime.now(),
     );
@@ -239,7 +243,7 @@ class RoutineModel {
       case RoutineType.recurring:
         if (weekdays.isEmpty) return null;
         for (int i = 0; i <= 7; i++) {
-          final candidateDate = now.add(Duration(days: i));
+          final candidateDate = DateTime(now.year, now.month, now.day + i);
           final candidateWeekday = candidateDate.weekday;
           if (weekdays.contains(candidateWeekday)) {
             final candidate = DateTime(
@@ -260,26 +264,28 @@ class RoutineModel {
         return null;
 
       case RoutineType.periodic:
-        final interval = intervalMinutes ?? 120;
+        final interval =
+            (intervalMinutes != null && intervalMinutes! > 0) ? intervalMinutes! : 120;
         final startH = windowStartHour ?? 8;
         final endH = windowEndHour ?? 20;
 
-        DateTime slot = DateTime(now.year, now.month, now.day, startH, 0);
-        final endSlot = DateTime(now.year, now.month, now.day, endH, 0);
+        for (int dayOffset = 0; dayOffset <= 7; dayOffset++) {
+          DateTime slot = DateTime(now.year, now.month, now.day + dayOffset, startH, 0);
+          final endSlot = DateTime(now.year, now.month, now.day + dayOffset, endH, 0);
 
-        while (slot.isBefore(endSlot) || slot.isAtSameMomentAs(endSlot)) {
-          if (slot.isAfter(now)) {
-            if (isCurrentlySkipped && !slot.isAfter(skippedUntil!)) {
-              slot = slot.add(Duration(minutes: interval));
-              continue;
+          while (!slot.isAfter(endSlot)) {
+            if (slot.isAfter(now)) {
+              if (isCurrentlySkipped && !slot.isAfter(skippedUntil!)) {
+                slot = slot.add(Duration(minutes: interval));
+                continue;
+              }
+              return slot;
             }
-            return slot;
+            slot = slot.add(Duration(minutes: interval));
           }
-          slot = slot.add(Duration(minutes: interval));
         }
 
-        final tomorrow = now.add(const Duration(days: 1));
-        return DateTime(tomorrow.year, tomorrow.month, tomorrow.day, startH, 0);
+        return DateTime(now.year, now.month, now.day + 1, startH, 0);
     }
   }
 
@@ -340,10 +346,21 @@ class RoutineModel {
         return sorted.map((d) => dayNames[d] ?? '').join(', ');
 
       case RoutineType.periodic:
-        final hours = (intervalMinutes ?? 120) ~/ 60;
+        final totalMinutes =
+            (intervalMinutes != null && intervalMinutes! > 0) ? intervalMinutes! : 120;
+        final hours = totalMinutes ~/ 60;
+        final mins = totalMinutes % 60;
+        final String intervalLabel;
+        if (hours == 0) {
+          intervalLabel = '${mins}min';
+        } else if (mins == 0) {
+          intervalLabel = '${hours}h';
+        } else {
+          intervalLabel = '${hours}h${mins.toString().padLeft(2, '0')}';
+        }
         final start = windowStartHour?.toString().padLeft(2, '0') ?? '08';
         final end = windowEndHour?.toString().padLeft(2, '0') ?? '20';
-        return 'A cada ${hours}h • Das $start:00 às $end:00';
+        return 'A cada $intervalLabel • Das $start:00 às $end:00';
 
       case RoutineType.punctual:
         if (punctualDate == null) return 'Data não definida';

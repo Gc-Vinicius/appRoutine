@@ -49,6 +49,7 @@ class _CalendarRescheduleSheetState
   late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
   bool _isSaving = false;
+  String? _errorMessage;
 
   static const List<String> _weekdayShorts = [
     'Seg',
@@ -185,6 +186,7 @@ class _CalendarRescheduleSheetState
     if (picked != null && mounted) {
       setState(() {
         _selectedDate = CalendarScheduleCalculator.normalizeDate(picked);
+        _errorMessage = null;
       });
     }
   }
@@ -196,7 +198,10 @@ class _CalendarRescheduleSheetState
       palette: palette,
     );
     if (picked != null && mounted) {
-      setState(() => _selectedTime = picked);
+      setState(() {
+        _selectedTime = picked;
+        _errorMessage = null;
+      });
     }
   }
 
@@ -212,18 +217,16 @@ class _CalendarRescheduleSheetState
     );
 
     if (!newDateTime.isAfter(DateTime.now())) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Escolha uma data e horário futuros para reagendar.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+      setState(() {
+        _errorMessage = 'Escolha uma data e horário futuros para reagendar.';
+      });
       return;
     }
 
-    setState(() => _isSaving = true);
+    setState(() {
+      _errorMessage = null;
+      _isSaving = true;
+    });
     HapticFeedback.lightImpact();
 
     final messenger = ScaffoldMessenger.of(context);
@@ -480,13 +483,14 @@ class _CalendarRescheduleSheetState
     final plus3DaysDate = _addDays(_baseDate, 3);
     final nextWeekDate = _addDays(_baseDate, 7);
 
+    final isToday = CalendarScheduleCalculator.isSameDay(_selectedDate, today);
     final isTomorrow =
         CalendarScheduleCalculator.isSameDay(_selectedDate, tomorrowDate);
     final isPlus3 =
         CalendarScheduleCalculator.isSameDay(_selectedDate, plus3DaysDate);
     final isNextWeek =
         CalendarScheduleCalculator.isSameDay(_selectedDate, nextWeekDate);
-    final isCustom = !isTomorrow && !isPlus3 && !isNextWeek;
+    final isCustom = !isToday && !isTomorrow && !isPlus3 && !isNextWeek;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -509,11 +513,26 @@ class _CalendarRescheduleSheetState
           children: [
             _buildDateChip(
               palette: palette,
+              label: 'Hoje',
+              isSelected: isToday,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  _selectedDate = today;
+                  _errorMessage = null;
+                });
+              },
+            ),
+            _buildDateChip(
+              palette: palette,
               label: isBaseToday ? 'Amanhã' : '+1 dia',
               isSelected: isTomorrow,
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _selectedDate = tomorrowDate);
+                setState(() {
+                  _selectedDate = tomorrowDate;
+                  _errorMessage = null;
+                });
               },
             ),
             _buildDateChip(
@@ -522,7 +541,10 @@ class _CalendarRescheduleSheetState
               isSelected: isPlus3,
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _selectedDate = plus3DaysDate);
+                setState(() {
+                  _selectedDate = plus3DaysDate;
+                  _errorMessage = null;
+                });
               },
             ),
             _buildDateChip(
@@ -531,7 +553,10 @@ class _CalendarRescheduleSheetState
               isSelected: isNextWeek,
               onTap: () {
                 HapticFeedback.selectionClick();
-                setState(() => _selectedDate = nextWeekDate);
+                setState(() {
+                  _selectedDate = nextWeekDate;
+                  _errorMessage = null;
+                });
               },
             ),
             _buildDateChip(
@@ -651,6 +676,45 @@ class _CalendarRescheduleSheetState
         ),
         const SizedBox(height: 18),
 
+        if (_errorMessage != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 16,
+                  color: Color(0xFFEF4444),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _errorMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.isDark
+                          ? const Color(0xFFFCA5A5)
+                          : const Color(0xFFB91C1C),
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
         // CTA primário
         SizedBox(
           width: double.infinity,
@@ -707,7 +771,7 @@ class _CalendarRescheduleSheetState
           'Pula apenas o próximo disparo sem alterar a janela de repetição configurada.';
     } else {
       noteText =
-          'Move apenas o próximo disparo sem alterar os dias da semana configurados.';
+          'Pula apenas o próximo disparo sem alterar os dias da semana configurados.';
     }
 
     return Column(

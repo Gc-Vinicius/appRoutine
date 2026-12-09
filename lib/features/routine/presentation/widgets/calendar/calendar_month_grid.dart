@@ -280,14 +280,15 @@ class CalendarMonthGrid extends StatelessWidget {
     );
 
     return Material(
-      color: Colors.transparent,
+      color: fillColor ?? Colors.transparent,
+      borderRadius: BorderRadius.circular(11),
       child: InkWell(
         onTap: () => onSelectDate(day),
         borderRadius: BorderRadius.circular(11),
         child: Container(
-          height: 44,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           decoration: BoxDecoration(
-            color: fillColor,
             borderRadius: BorderRadius.circular(11),
             border: border,
           ),

@@ -16,7 +16,7 @@
 -keep class dev.fluttercommunity.plus.androidalarmmanager.** { *; }
 -dontwarn dev.fluttercommunity.plus.androidalarmmanager.**
 
-# Background entry points e Isolates
--keepclasswithmembernames class * {
-    @pragma('vm:entry-point') <methods>;
-}
+# HTTP / Supabase transitive dependencies (OkHttp / Okio / JSR-305)
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
