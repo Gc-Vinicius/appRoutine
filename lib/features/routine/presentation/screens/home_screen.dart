@@ -991,35 +991,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     bool isSelected = false,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
         color: isSelected ? palette.primary.withValues(alpha: 0.15) : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        dense: true,
-        leading: Icon(
-          icon,
-          color: isSelected ? palette.primary : (iconColor ?? palette.textPrimary),
-          size: 20,
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            color: isSelected ? palette.primary : palette.textPrimary,
+        child: ListTile(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          dense: true,
+          leading: Icon(
+            icon,
+            color: isSelected ? palette.primary : (iconColor ?? palette.textPrimary),
+            size: 20,
           ),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: isSelected ? palette.primary : palette.textPrimary,
+            ),
+          ),
+          subtitle: subtitle != null
+              ? Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                )
+              : null,
+          onTap: onTap,
         ),
-        subtitle: subtitle != null
-            ? Text(
-                subtitle,
-                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
-              )
-            : null,
-        onTap: onTap,
       ),
     );
   }
