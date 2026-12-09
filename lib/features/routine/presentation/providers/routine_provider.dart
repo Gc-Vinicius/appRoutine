@@ -7,6 +7,7 @@ import '../../domain/habit_checkin_model.dart';
 import '../../domain/routine_model.dart';
 import '../../../../core/services/local_storage_service.dart';
 import '../../../../core/services/permission_service.dart';
+import '../../../social/data/social_service.dart';
 
 final routineRepositoryProvider = Provider<RoutineRepository>((ref) {
   return LocalRoutineRepository();
@@ -94,6 +95,10 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
     );
     if (!mounted) return isDone;
     await loadCheckins();
+    SocialService().syncMyStreaks(
+      currentStreak: getOverallCurrentStreak(),
+      bestStreak: getOverallRecordStreak(),
+    );
     return isDone;
   }
 
@@ -104,6 +109,10 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
     final isDone = await LocalStorageService.markCheckinCompletedToday(routineId);
     if (!mounted) return isDone;
     await loadCheckins();
+    SocialService().syncMyStreaks(
+      currentStreak: getOverallCurrentStreak(),
+      bestStreak: getOverallRecordStreak(),
+    );
     return isDone;
   }
 

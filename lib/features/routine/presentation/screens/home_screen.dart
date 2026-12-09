@@ -18,6 +18,8 @@ import 'diagnostic_screen.dart';
 import 'sleep_calculator_screen.dart';
 import 'theme_selector_screen.dart';
 import 'timer_stopwatch_screen.dart';
+import '../../../social/presentation/providers/social_provider.dart';
+import '../../../social/presentation/screens/social_hub_screen.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/services/permission_service.dart';
@@ -447,6 +449,59 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
               ],
             ),
           ),
+
+          // Botão de Amigos & Chat (com badge de convites/mensagens não lidas)
+          Builder(
+            builder: (context) {
+              final socialBadge = ref.watch(socialBadgeCountProvider);
+              return Stack(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: palette.surfaceVariant,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: palette.border.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: IconButton(
+                      icon: Icon(
+                        Icons.people_alt_outlined,
+                        color: palette.textMuted,
+                        size: 20,
+                      ),
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Amigos & Chat',
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SocialHubScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (socialBadge > 0)
+                    Positioned(
+                      top: 5,
+                      right: 5,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: palette.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(width: 8),
 
           // Botão de Notificações
           Stack(
@@ -881,6 +936,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const SleepCalculatorScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    palette: palette,
+                    icon: Icons.people_alt_outlined,
+                    iconColor: palette.primary,
+                    title: 'Amigos & Chat',
+                    subtitle: 'Conexões, grupos e rotinas compartilhadas',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SocialHubScreen(),
+                        ),
                       );
                     },
                   ),
