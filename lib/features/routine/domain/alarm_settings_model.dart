@@ -36,10 +36,13 @@ class AlarmSettingsModel {
 
   factory AlarmSettingsModel.fromJson(Map<String, dynamic> json) {
     return AlarmSettingsModel(
-      snoozeDurationMinutes: json['snoozeDurationMinutes'] as int? ?? 10,
-      maxSnoozeCount: json['maxSnoozeCount'] as int? ?? 3,
+      snoozeDurationMinutes:
+          ((json['snoozeDurationMinutes'] as num?)?.toInt() ?? 10).clamp(1, 60),
+      maxSnoozeCount:
+          ((json['maxSnoozeCount'] as num?)?.toInt() ?? 3).clamp(0, 20),
       crescendoVolume: json['crescendoVolume'] as bool? ?? true,
-      crescendoDurationSeconds: json['crescendoDurationSeconds'] as int? ?? 30,
+      crescendoDurationSeconds:
+          ((json['crescendoDurationSeconds'] as num?)?.toInt() ?? 30).clamp(5, 300),
     );
   }
 }

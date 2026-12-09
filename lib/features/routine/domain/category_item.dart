@@ -28,9 +28,9 @@ class CategoryItem {
   };
 
   factory CategoryItem.fromJson(Map<String, dynamic> json) => CategoryItem(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    emoji: json['emoji'] as String,
+    id: (json['id'] as String?) ?? '',
+    name: (json['name'] as String?) ?? '',
+    emoji: (json['emoji'] as String?) ?? '🏷️',
     isDefault: json['isDefault'] as bool? ?? false,
   );
 }

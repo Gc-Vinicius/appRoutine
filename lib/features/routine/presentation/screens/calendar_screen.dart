@@ -13,7 +13,6 @@ import '../widgets/calendar/calendar_month_grid.dart';
 import '../widgets/calendar/calendar_monthly_metrics_card.dart';
 import '../widgets/calendar/calendar_reschedule_sheet.dart';
 import '../widgets/calendar/calendar_week_strip.dart';
-import '../widgets/habit_history_sheet.dart';
 import 'create_routine_screen.dart';
 
 class CalendarScreen extends ConsumerWidget {
@@ -72,6 +71,10 @@ class CalendarScreen extends ConsumerWidget {
         1,
       );
       ref.read(calendarFocusedMonthProvider.notifier).state = nextMonth;
+      final isNextCurrentMonth =
+          nextMonth.year == today.year && nextMonth.month == today.month;
+      ref.read(calendarSelectedDateProvider.notifier).state =
+          isNextCurrentMonth ? today : nextMonth;
     }
 
     void shiftWeek(int deltaDays) {
@@ -189,9 +192,6 @@ class CalendarScreen extends ConsumerWidget {
                 );
               },
               onCreateRoutine: openCreateForSelectedDate,
-              onOpenHistory: (RoutineModel routine) {
-                HabitHistorySheet.show(context, routine: routine);
-              },
             ),
           ],
         ),

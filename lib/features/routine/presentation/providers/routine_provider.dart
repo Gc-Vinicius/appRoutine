@@ -21,31 +21,37 @@ class RoutineListNotifier extends StateNotifier<List<RoutineModel>> {
 
   Future<void> loadRoutines() async {
     final routines = await _repository.getRoutines();
+    if (!mounted) return;
     state = routines;
   }
 
   Future<void> addOrUpdateRoutine(RoutineModel routine) async {
     await _repository.saveRoutine(routine);
+    if (!mounted) return;
     await loadRoutines();
   }
 
   Future<void> deleteRoutine(int id) async {
     await _repository.deleteRoutine(id);
+    if (!mounted) return;
     await loadRoutines();
   }
 
   Future<void> toggleActive(int id, bool isActive) async {
     await _repository.toggleRoutineActive(id, isActive);
+    if (!mounted) return;
     await loadRoutines();
   }
 
   Future<void> toggleSkipNext(int id) async {
     await _repository.toggleSkipNext(id);
+    if (!mounted) return;
     await loadRoutines();
   }
 
   Future<List<RoutineModel>> cleanExpiredOneShotRoutines() async {
     final deleted = await _repository.cleanExpiredOneShotRoutines();
+    if (!mounted) return deleted;
     if (deleted.isNotEmpty) {
       await loadRoutines();
     }
@@ -54,6 +60,7 @@ class RoutineListNotifier extends StateNotifier<List<RoutineModel>> {
 
   Future<void> reloadFromStorage() async {
     await _repository.reloadFromStorage();
+    if (!mounted) return;
     await loadRoutines();
   }
 }
@@ -85,6 +92,7 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
       routineId,
       normalizedDate,
     );
+    if (!mounted) return isDone;
     await loadCheckins();
     return isDone;
   }
@@ -124,7 +132,7 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
 
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
 
     final dateSet = completedDates.toSet();
 
@@ -140,7 +148,7 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
     int streak = 0;
     while (dateSet.contains(checkDate)) {
       streak++;
-      checkDate = checkDate.subtract(const Duration(days: 1));
+      checkDate = DateTime(checkDate.year, checkDate.month, checkDate.day - 1);
     }
 
     return streak;
@@ -165,12 +173,15 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
     for (int i = 1; i < completedDates.length; i++) {
       final prev = completedDates[i - 1];
       final curr = completedDates[i];
-      if (curr.difference(prev).inDays == 1) {
+      final dayDiff = DateTime.utc(curr.year, curr.month, curr.day)
+          .difference(DateTime.utc(prev.year, prev.month, prev.day))
+          .inDays;
+      if (dayDiff == 1) {
         currentStreak++;
         if (currentStreak > maxStreak) {
           maxStreak = currentStreak;
         }
-      } else if (curr.difference(prev).inDays > 1) {
+      } else if (dayDiff > 1) {
         currentStreak = 1;
       }
     }
@@ -252,13 +263,20 @@ class CategoryListNotifier extends StateNotifier<List<CategoryItem>> {
 
   Future<void> loadCategories() async {
     final list = await LocalStorageService.loadCategories();
+    if (!mounted) return;
     state = list;
   }
 
   Future<void> addCategory(String name, String emoji) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return;
+    final lowerName = cleanName.toLowerCase();
+    if (state.any((c) => c.name.trim().toLowerCase() == lowerName)) {
+      return;
+    }
     final newCat = CategoryItem(
       id: 'cat_${DateTime.now().millisecondsSinceEpoch}',
-      name: name,
+      name: cleanName,
       emoji: emoji.trim().isEmpty ? '🏷️' : emoji.trim(),
       isDefault: false,
     );
@@ -288,6 +306,7 @@ class AlarmSettingsNotifier extends StateNotifier<AlarmSettingsModel> {
 
   Future<void> loadSettings() async {
     final settings = await LocalStorageService.loadAlarmSettings();
+    if (!mounted) return;
     state = settings;
   }
 

@@ -309,11 +309,19 @@ class CalendarScheduleCalculator {
           continue;
         }
 
+        final isCompletedOnDay =
+            !isFuture && (routineCompletedKeys?.contains(key) ?? false);
+        if (!isFuture &&
+            !isCompletedOnDay &&
+            isSkippedOnDate(routine, day, now: referenceNow)) {
+          continue;
+        }
+
         if (routine.id != null) {
           countedRoutineIdsOnDay.add(routine.id!);
         }
         scheduledCount++;
-        if (!isFuture && (routineCompletedKeys?.contains(key) ?? false)) {
+        if (isCompletedOnDay) {
           completedCount++;
         }
       }

@@ -61,20 +61,31 @@ class PermissionService {
 
   /// Redireciona o usuário para ativar 'Alarmes e Lembretes' no Android 12/13/14/15
   Future<void> requestExactAlarmPermission() async {
-    await NotificationService().requestExactAlarmPermission();
+    bool handledByPlugin = false;
+    try {
+      final plugin = NotificationService().androidPlugin;
+      if (plugin != null) {
+        final result = await plugin.requestExactAlarmsPermission();
+        handledByPlugin = result != false;
+      } else {
+        await NotificationService().requestExactAlarmPermission();
+      }
+    } catch (_) {
+      handledByPlugin = false;
+    }
 
-    if (Platform.isAndroid) {
+    if (!handledByPlugin && Platform.isAndroid) {
       try {
         const intent = AndroidIntent(
           action: 'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-          data: 'package:com.example.app_routine',
+          data: 'package:dev.vinicius.approutine',
         );
         await intent.launch();
       } catch (_) {
         try {
           const generalIntent = AndroidIntent(
             action: 'android.settings.APPLICATION_DETAILS_SETTINGS',
-            data: 'package:com.example.app_routine',
+            data: 'package:dev.vinicius.approutine',
           );
           await generalIntent.launch();
         } catch (_) {}

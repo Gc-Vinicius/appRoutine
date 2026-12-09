@@ -212,14 +212,15 @@ class CalendarWeekStrip extends StatelessWidget {
     }
 
     return Material(
-      color: Colors.transparent,
+      color: bgColor,
+      borderRadius: BorderRadius.circular(13),
       child: InkWell(
         onTap: () => onSelectDate(day),
         borderRadius: BorderRadius.circular(13),
         child: Container(
-          height: 58,
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           decoration: BoxDecoration(
-            color: bgColor,
             borderRadius: BorderRadius.circular(13),
             border: border,
           ),

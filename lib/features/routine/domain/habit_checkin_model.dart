@@ -51,13 +51,17 @@ class HabitCheckinModel {
   }
 
   factory HabitCheckinModel.fromJson(Map<String, dynamic> json) {
-    final rawDate = DateTime.parse(json['date'] as String);
+    final now = DateTime.now();
+    final rawDate = json['date'] is String
+        ? (DateTime.tryParse(json['date'] as String) ?? now)
+        : now;
+    final rawCompletedAt = json['completedAt'] is String
+        ? (DateTime.tryParse(json['completedAt'] as String) ?? rawDate)
+        : rawDate;
     return HabitCheckinModel(
-      routineId: json['routineId'] as int,
+      routineId: (json['routineId'] as num).toInt(),
       date: DateTime(rawDate.year, rawDate.month, rawDate.day),
-      completedAt: json['completedAt'] != null
-          ? DateTime.parse(json['completedAt'] as String)
-          : rawDate,
+      completedAt: rawCompletedAt,
       isCompleted: json['isCompleted'] as bool? ?? true,
     );
   }
@@ -111,7 +115,7 @@ class HabitComplianceSummary {
     final List<DateTime> days = [];
     int completedCount = 0;
     for (int i = 6; i >= 0; i--) {
-      final day = today.subtract(Duration(days: i));
+      final day = DateTime(today.year, today.month, today.day - i);
       days.add(day);
       final key = '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
       if (map[key] == true) {
@@ -125,12 +129,13 @@ class HabitComplianceSummary {
     // Cálculo da sequência (streak) ininterrupta
     int streak = 0;
     // Se hoje foi concluído, começa de hoje; se não, checa a partir de ontem
-    DateTime checkDate = completedToday ? today : today.subtract(const Duration(days: 1));
+    DateTime checkDate =
+        completedToday ? today : DateTime(today.year, today.month, today.day - 1);
     while (true) {
       final key = '${checkDate.year.toString().padLeft(4, '0')}-${checkDate.month.toString().padLeft(2, '0')}-${checkDate.day.toString().padLeft(2, '0')}';
       if (map[key] == true) {
         streak++;
-        checkDate = checkDate.subtract(const Duration(days: 1));
+        checkDate = DateTime(checkDate.year, checkDate.month, checkDate.day - 1);
       } else {
         break;
       }
