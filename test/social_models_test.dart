@@ -5,6 +5,7 @@ import 'package:app_routine/features/social/domain/chat_message_model.dart';
 import 'package:app_routine/features/social/domain/conversation_model.dart';
 import 'package:app_routine/features/social/domain/friend_profile.dart';
 import 'package:app_routine/features/social/domain/friendship_model.dart';
+import 'package:app_routine/features/social/domain/shared_calendar_model.dart';
 
 void main() {
   group('Social Domain Models Tests', () {
@@ -121,6 +122,43 @@ void main() {
       expect(imported.windowStartHour, equals(8));
       expect(imported.windowEndHour, equals(20));
       expect(imported.isAlarm, isFalse);
+    });
+
+    test('SharedCalendarModel & SharedCalendarEventModel parse and create local reminders safely', () {
+      final cal = SharedCalendarModel(
+        id: 'cal1',
+        title: 'Nós Dois',
+        emoji: '💑',
+        createdAt: DateTime(2026, 12, 9),
+        members: const [
+          FriendProfile(id: 'u1', nome: 'Vinicius'),
+          FriendProfile(id: 'u2', nome: 'Ana'),
+        ],
+      );
+      expect(cal.membersSummaryFor('u1'), equals('Com Ana'));
+
+      final event = SharedCalendarEventModel.fromMap({
+        'id': 77,
+        'calendar_id': 'cal1',
+        'created_by': 'u2',
+        'title': 'Jantar Comemorativo Muito Longo Que Passa De Trinta Caracteres',
+        'description': 'Restaurante no centro com os amigos',
+        'emoji': '🍽️',
+        'event_date': '2026-12-20',
+        'start_time': '20:30:00',
+        'created_at': '2026-12-09T12:00:00Z',
+      });
+      expect(event.isAllDay, isFalse);
+      expect(event.timeLabel, equals('20:30'));
+      expect(event.dateKey, equals('2026-12-20'));
+
+      final reminder = event.toPersonalReminderRoutine();
+      expect(reminder.type, equals(RoutineType.punctual));
+      expect(reminder.isAlarm, isFalse);
+      expect(reminder.hour, equals(20));
+      expect(reminder.minute, equals(30));
+      expect(reminder.title.length, lessThanOrEqualTo(AppConstants.maxTitleLength));
+      expect(reminder.body.length, lessThanOrEqualTo(AppConstants.maxBodyLength));
     });
   });
 }

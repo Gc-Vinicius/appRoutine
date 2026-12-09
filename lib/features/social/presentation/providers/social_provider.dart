@@ -1,12 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../data/shared_calendar_service.dart';
 import '../../data/social_service.dart';
 import '../../domain/conversation_model.dart';
 import '../../domain/friend_profile.dart';
 import '../../domain/friendship_model.dart';
+import '../../domain/shared_calendar_model.dart';
 
 final socialServiceProvider = Provider<SocialService>((ref) {
   return SocialService();
+});
+
+final sharedCalendarServiceProvider = Provider<SharedCalendarService>((ref) {
+  return SharedCalendarService();
+});
+
+/// Lista de calendários compartilhados isolados do usuário autenticado
+final sharedCalendarsProvider =
+    FutureProvider<List<SharedCalendarModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return const [];
+  return await ref.read(sharedCalendarServiceProvider).fetchMyCalendars();
 });
 
 /// Perfil social do usuário autenticado (com @username, friend_code e streaks)
