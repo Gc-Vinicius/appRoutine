@@ -25,7 +25,7 @@ O **`appRoutine`** é um aplicativo **Flutter (Android-first, offline-first)** p
 
 > **Regra de atualização:** atualize este bloco ao iniciar ou concluir qualquer feature, fix ou onda de melhoria para manter o próximo agente sincronizado sem precisar re-escanear o repositório inteiro.
 
-- **Versão atual:** `1.11.0+14` (`applicationId: dev.vinicius.approutine`)
+- **Versão atual:** `1.12.0+15` (`applicationId: dev.vinicius.approutine`)
 - **Branch principal:** `master`
 - **Entregas recentes concluídas na `master`:**
   - `PR #25` — **Calendário Real** (`feat(calendar)`): grade mensal/semanal, heatmap, agenda do dia, check-in retroativo, criação na data e reagendamento rápido.
@@ -33,10 +33,8 @@ O **`appRoutine`** é um aplicativo **Flutter (Android-first, offline-first)** p
   - `PR #27` — **Onda 2 — Engenharia, Segurança & Dados** (`chore/onda-2-engenharia-dados`): keystore desrastreada + assinatura via `key.properties`/Secrets (fallback debug), remoção de 7 deps mortas + R8/ProGuard válido + `applicationId = dev.vinicius.approutine`, CI com `pull_request` + `flutter analyze` + `flutter test`, escrita atômica (`.tmp` + `.bak` + `rename`) com lock por arquivo no `LocalStorageService`, `LocalRoutineRepository` singleton + IDs monotônicos sem colisão, streaks DST-safe e polimentos finais do Calendário.
   - `PR #28` — **Onda 3 — Core de Alarmes, Wearable & Periódicos** (`feature/onda-3-alarmes-wearable-periodicos`): som nativo `USAGE_ALARM` + vibração contínua + volume crescente real via `MainActivity.kt`, checagem real `USE_FULL_SCREEN_INTENT` (Android 14/15), canal de alarme v2 (`AudioAttributesUsage.alarm` + `FLAG_INSISTENT`), motor único `alarmClock` sem duplicidade, `onDidReceiveBackgroundNotificationResponse`, payload JSON com `snoozeCount` real e check-in idempotente, UI real de rotinas Periódicas, botão `"Adiar"` dinâmico na Home, Foreground Watcher pausável em background e teste do smartwatch no canal de Lembrete.
   - `PR #29` — **Onda 4 — Contraste WCAG, Ferramentas Resilientes & Auth** (`feature/onda-4-wcag-ferramentas-auth`): recalibração WCAG AA das 10 paletas + `AppTheme` (TimePicker AMOLED, botões, chips, SnackBar, navigation bar) com suíte matemática em `test/theme_contrast_test.dart`; Timer/Cronômetro resiliente a background em Riverpod (`timerStopwatchProvider`) + `zonedSchedule` em canal de Lembrete + foco parcial/flag + display isolado; Relógio Tela Cheia imersivo com wakelock próprio, paisagem e anti burn-in AMOLED; `LiveClockWidget` pausável; `TimeWheelPickerDialog` com `SafeArea`, escala de fonte e háptica; endurecimento de `AuthScreen`/`SupabaseService` e Sync marcado como Beta.
-- **Em andamento agora (branch `feature/social-amigos-chat`):**
-  - **Objetivo:** Sistema de Conexões (Amigos), Chat 1-para-1/Grupos em tempo real (`Supabase Realtime`), compartilhamento de rotinas em 1 toque, cutucadas (`nudge`) e exibição de ofensiva (*streaks*).
-  - **Concluído:** SQL aplicado no Supabase (`friendships`, `conversations`, `conversation_members`, `messages`, RPCs, RLS e Realtime) + implementação completa de `lib/features/social/` e integração na `HomeScreen` + `HabitCheckinNotifier`.
-  - **Pendente:** validação no PR/CI e teste com amigos.
+  - `PR #30` — **Amigos & Chat em Tempo Real** (`feature/social-amigos-chat`): conexões de amigos via `@username`/`friend_code`, chat 1-para-1 e grupos via `Supabase Realtime`, compartilhamento de rotinas em 1 toque, cutucadas (`nudge`) e exibição/sync de ofensiva (*streaks*).
+- **Em andamento agora:** nenhuma branch ativa (`v1.12.0` publicada na `master`). Próxima feature planejada no backlog (`v1.13.0`): **Calendários Compartilhados Isolados** (`_bmad-output/epic-shared-calendar/`).
 - **Próximas Ondas planejadas:** todas as 4 Ondas da auditoria técnica (`app-audit-spec.md`) implementadas! Restam apenas itens de Backlog/V2 abaixo.
 - **Backlog (decisão de produto pendente):**
   - **Sincronização em nuvem (`SupabaseSyncService`)**: mantida em backlog até revisão da real necessidade de sync multi-dispositivo (foco atual 100% offline-first).
