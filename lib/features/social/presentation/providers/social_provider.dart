@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/providers/auth_provider.dart';
-import '../data/social_service.dart';
-import '../domain/conversation_model.dart';
-import '../domain/friend_profile.dart';
-import '../domain/friendship_model.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../data/social_service.dart';
+import '../../domain/conversation_model.dart';
+import '../../domain/friend_profile.dart';
+import '../../domain/friendship_model.dart';
 
 final socialServiceProvider = Provider<SocialService>((ref) {
   return SocialService();
