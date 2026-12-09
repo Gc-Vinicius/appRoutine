@@ -35,7 +35,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _currentNavIndex = 0;
   Timer? _foregroundAlarmTimer;
-  int? _lastFiredMinuteKey;
+  final Set<String> _firedOccurrenceKeys = <String>{};
+  int? _lastPrunedMinuteKey;
 
   @override
   void initState() {
@@ -65,22 +66,52 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   }
 
   void _startForegroundAlarmWatcher() {
+    _foregroundAlarmTimer?.cancel();
     _foregroundAlarmTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _checkForegroundAlarms();
     });
   }
 
+  void _stopForegroundAlarmWatcher() {
+    _foregroundAlarmTimer?.cancel();
+    _foregroundAlarmTimer = null;
+  }
+
+  bool _matchesPeriodicSlot(RoutineModel routine, DateTime now) {
+    final interval =
+        (routine.intervalMinutes != null && routine.intervalMinutes! > 0)
+            ? routine.intervalMinutes!
+            : 120;
+    final startH = (routine.windowStartHour ?? 8).clamp(0, 23);
+    final endH = (routine.windowEndHour ?? 20).clamp(startH, 23);
+    final nowMinutes = now.hour * 60 + now.minute;
+    final startMinutes = startH * 60;
+    final endMinutes = endH * 60;
+    if (nowMinutes < startMinutes || nowMinutes > endMinutes) return false;
+    return (nowMinutes - startMinutes) % interval == 0;
+  }
+
   void _checkForegroundAlarms() {
-    if (NotificationService.isAlarmScreenOpen) return;
+    if (!mounted || NotificationService.isAlarmScreenOpen) return;
 
     final now = DateTime.now();
-    final minuteKey = now.year * 100000000 + now.month * 1000000 + now.day * 10000 + now.hour * 100 + now.minute;
-    if (_lastFiredMinuteKey == minuteKey) return;
+    final minuteKey = now.year * 100000000 +
+        now.month * 1000000 +
+        now.day * 10000 +
+        now.hour * 100 +
+        now.minute;
+    if (_lastPrunedMinuteKey != minuteKey) {
+      _firedOccurrenceKeys.clear();
+      _lastPrunedMinuteKey = minuteKey;
+    }
 
     final routines = ref.read(routineListProvider);
     for (final routine in routines) {
       if (!routine.isActive || routine.isCurrentlySkipped) continue;
       if (!routine.isAlarm && !routine.isOneShot) continue;
+
+      final occurrenceKey = '${routine.id ?? routine.title}_$minuteKey';
+      if (_firedOccurrenceKeys.contains(occurrenceKey)) continue;
 
       bool shouldRing = false;
       if (routine.type == RoutineType.punctual) {
@@ -99,51 +130,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
           shouldRing = true;
         }
       } else if (routine.type == RoutineType.periodic) {
-        final interval = routine.intervalMinutes ?? 120;
-        final startH = routine.windowStartHour ?? 8;
-        final endH = routine.windowEndHour ?? 20;
-        final stepHours = (interval ~/ 60).clamp(1, 24);
-        if (now.hour >= startH &&
-            now.hour <= endH &&
-            (now.hour - startH) % stepHours == 0 &&
-            routine.minute == now.minute) {
-          shouldRing = true;
-        }
+        shouldRing = _matchesPeriodicSlot(routine, now);
       }
 
       if (shouldRing) {
-        _lastFiredMinuteKey = minuteKey;
+        _firedOccurrenceKeys.add(occurrenceKey);
         if (routine.isAlarm) {
           NotificationService().openAlarmScreenForId(
             routine.id,
             payload: routine.title,
             explicitRoutine: routine,
           );
+          // Evita empilhar 2 telas cheias simultaneamente; a 2ª rotina segue na bandeja
+          break;
         } else if (routine.isOneShot) {
           NotificationService().showNotification(
             id: routine.id ?? 9999,
             title: routine.title,
             body: routine.body,
             isAlarm: false,
+            isOneShot: true,
           );
-          ref.read(routineListProvider.notifier).deleteRoutine(routine.id!);
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Lembrete de visualização única "${routine.title}" foi concluído e removido.'),
-                duration: const Duration(seconds: 3),
-              ),
-            );
-          }
         }
-        break;
       }
     }
   }
 
   @override
   void dispose() {
-    _foregroundAlarmTimer?.cancel();
+    _stopForegroundAlarmWatcher();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -151,8 +166,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _startForegroundAlarmWatcher();
       ref.invalidate(permissionsProvider);
       ref.read(routineListProvider.notifier).cleanExpiredOneShotRoutines();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _stopForegroundAlarmWatcher();
     }
   }
 

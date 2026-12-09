@@ -39,6 +39,8 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
   late List<int> _selectedWeekdays;
   late DateTime _selectedPunctualDate;
   int _intervalMinutes = 120; // 2 horas
+  int _windowStartHour = 8;
+  int _windowEndHour = 20;
   bool _isOneShot = false;
   bool _isSaving = false;
 
@@ -60,7 +62,11 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       _selectedTime = TimeOfDay(hour: toEdit.hour, minute: toEdit.minute);
       _selectedWeekdays = List<int>.from(toEdit.weekdays);
       _selectedPunctualDate = toEdit.punctualDate ?? DateTime.now();
-      _intervalMinutes = toEdit.intervalMinutes ?? 120;
+      _intervalMinutes = (toEdit.intervalMinutes != null && toEdit.intervalMinutes! > 0)
+          ? toEdit.intervalMinutes!
+          : 120;
+      _windowStartHour = (toEdit.windowStartHour ?? 8).clamp(0, 22);
+      _windowEndHour = (toEdit.windowEndHour ?? 20).clamp(_windowStartHour + 1, 23);
       _isOneShot = toEdit.isOneShot;
     } else {
       _titleController.text = '';
@@ -87,6 +93,8 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       }
       _isOneShot = false;
       _intervalMinutes = 120;
+      _windowStartHour = 8;
+      _windowEndHour = 20;
     }
 
     _titleController.addListener(() => setState(() {}));
@@ -259,7 +267,11 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
           original.hour != _selectedTime.hour ||
           original.minute != _selectedTime.minute ||
           weekdaysChanged ||
-          original.punctualDate != punctualDate;
+          original.punctualDate != punctualDate ||
+          (_selectedType == RoutineType.periodic &&
+              (original.intervalMinutes != _intervalMinutes ||
+                  original.windowStartHour != _windowStartHour ||
+                  original.windowEndHour != _windowEndHour));
       if (scheduleChanged) {
         skippedUntil = null;
       }
@@ -283,12 +295,12 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
       category: _selectedCategory,
       customCategoryName: _customCategoryName,
       customCategoryEmoji: _customCategoryEmoji,
-      hour: _selectedTime.hour,
-      minute: _selectedTime.minute,
+      hour: _selectedType == RoutineType.periodic ? _windowStartHour : _selectedTime.hour,
+      minute: _selectedType == RoutineType.periodic ? 0 : _selectedTime.minute,
       weekdays: _selectedType == RoutineType.recurring ? _selectedWeekdays : [],
       intervalMinutes: _selectedType == RoutineType.periodic ? _intervalMinutes : null,
-      windowStartHour: _selectedType == RoutineType.periodic ? 8 : null,
-      windowEndHour: _selectedType == RoutineType.periodic ? 20 : null,
+      windowStartHour: _selectedType == RoutineType.periodic ? _windowStartHour : null,
+      windowEndHour: _selectedType == RoutineType.periodic ? _windowEndHour : null,
       punctualDate: punctualDate,
       skippedUntil: skippedUntil,
       isAlarm: _isAlarm,
@@ -686,7 +698,10 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
             ),
             const SizedBox(height: 20),
 
-            // Configuração de Horário / Dias
+            // Configuração de Horário / Dias (ou Intervalo & Janela para Periódico)
+            if (_selectedType == RoutineType.periodic)
+              _buildPeriodicConfigSection(palette)
+            else
             Row(
               children: [
                 Expanded(
@@ -915,6 +930,204 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildPeriodicConfigSection(AppPaletteData palette) {
+    const intervalPresets = <int, String>{
+      30: '30 min',
+      45: '45 min',
+      60: '1h',
+      90: '1h30',
+      120: '2h',
+      180: '3h',
+      240: '4h',
+      360: '6h',
+    };
+
+    final totalWindowMinutes = (_windowEndHour - _windowStartHour) * 60;
+    final triggersCount = totalWindowMinutes >= 0
+        ? (totalWindowMinutes ~/ _intervalMinutes) + 1
+        : 0;
+    final startStr = '${_windowStartHour.toString().padLeft(2, '0')}:00';
+    final endStr = '${_windowEndHour.toString().padLeft(2, '0')}:00';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Intervalo de Repetição',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: intervalPresets.entries.map((entry) {
+              final isSelected = _intervalMinutes == entry.key;
+              return ChoiceChip(
+                label: Text(entry.value),
+                selected: isSelected,
+                onSelected: (_) {
+                  setState(() => _intervalMinutes = entry.key);
+                },
+                selectedColor: palette.primary,
+                backgroundColor: palette.surfaceVariant,
+                labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected ? palette.onPrimary : palette.textPrimary,
+                ),
+                side: BorderSide(
+                  color: isSelected ? palette.primary : palette.border,
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Janela Diária de Disparos',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Início',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey<int>(_windowStartHour),
+                      initialValue: _windowStartHour,
+                      dropdownColor: palette.surface,
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      items: List.generate(23, (h) {
+                        return DropdownMenuItem<int>(
+                          value: h,
+                          child: Text(
+                            '${h.toString().padLeft(2, '0')}:00',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        );
+                      }),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() {
+                          _windowStartHour = val;
+                          if (_windowEndHour <= _windowStartHour) {
+                            _windowEndHour = (_windowStartHour + 1).clamp(1, 23);
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Fim',
+                      style: TextStyle(fontSize: 11, color: palette.textMuted),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey<String>('${_windowStartHour}_$_windowEndHour'),
+                      initialValue: _windowEndHour,
+                      dropdownColor: palette.surface,
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      items: List.generate(23 - _windowStartHour, (index) {
+                        final h = _windowStartHour + 1 + index;
+                        return DropdownMenuItem<int>(
+                          value: h,
+                          child: Text(
+                            '${h.toString().padLeft(2, '0')}:00',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        );
+                      }),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() => _windowEndHour = val);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: palette.surfaceVariant.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.repeat_rounded, size: 16, color: palette.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$triggersCount ${triggersCount == 1 ? 'disparo' : 'disparos'}/dia • Das $startStr às $endStr',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -100,6 +100,13 @@ class HabitCheckinNotifier extends StateNotifier<List<HabitCheckinModel>> {
   Future<bool> toggleCheckinToday(int routineId) =>
       toggleCheckinForDate(routineId, DateTime.now());
 
+  Future<bool> markCheckinCompletedToday(int routineId) async {
+    final isDone = await LocalStorageService.markCheckinCompletedToday(routineId);
+    if (!mounted) return isDone;
+    await loadCheckins();
+    return isDone;
+  }
+
   bool isCompletedOnDate(int routineId, DateTime date) {
     final targetKey = CalendarScheduleCalculator.dateKey(date);
     return state.any(
@@ -314,6 +321,7 @@ class AlarmSettingsNotifier extends StateNotifier<AlarmSettingsModel> {
     final updated = state.copyWith(snoozeDurationMinutes: minutes);
     state = updated;
     await LocalStorageService.saveAlarmSettings(updated);
+    await LocalRoutineRepository().rescheduleAllActiveRoutines();
   }
 
   Future<void> updateMaxSnoozeCount(int count) async {

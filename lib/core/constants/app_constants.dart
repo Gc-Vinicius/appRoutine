@@ -10,10 +10,10 @@ class AppConstants {
   static const String notificationChannelDescription =
       'Canal de notificação de máxima importância com som e vibração para espelhamento BLE no smartwatch.';
 
-  static const String alarmChannelId = 'app_routine_alarm_channel';
+  static const String alarmChannelId = 'app_routine_alarm_channel_v2';
   static const String alarmChannelName = 'Alarmes do Celular';
   static const String alarmChannelDescription =
-      'Canal de alarme com som alto e tela cheia dedicado a despertar no celular.';
+      'Canal de alarme com som nativo (USAGE_ALARM) e tela cheia dedicado a despertar no celular.';
 
   static const String reminderChannelId = 'app_routine_reminder_channel';
   static const String reminderChannelName = 'Lembretes & Smartwatch';

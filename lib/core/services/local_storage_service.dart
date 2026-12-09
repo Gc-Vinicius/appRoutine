@@ -514,6 +514,45 @@ class LocalStorageService {
   static Future<bool> toggleCheckinToday(int routineId) =>
       toggleCheckinForDate(routineId, DateTime.now());
 
+  /// Marca o hábito como concluído hoje de forma idempotente (nunca desmarca se já estiver concluído).
+  static Future<bool> markCheckinCompletedToday(int routineId) {
+    return _synchronized(_habitCheckinsFileName, () async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final targetKey = _formatDateKey(today);
+
+      final all = await _loadCheckinsUnlocked();
+      final existingIndex = all.indexWhere(
+        (c) => c.routineId == routineId && c.dateKey == targetKey,
+      );
+
+      if (existingIndex >= 0) {
+        if (all[existingIndex].isCompleted) {
+          return true;
+        }
+        all[existingIndex] = all[existingIndex].copyWith(
+          isCompleted: true,
+          completedAt: now,
+        );
+      } else {
+        all.add(HabitCheckinModel(
+          routineId: routineId,
+          date: today,
+          completedAt: now,
+          isCompleted: true,
+        ));
+      }
+
+      try {
+        final jsonList = all.map((c) => c.toJson()).toList();
+        await _writeJsonAtomic(_habitCheckinsFileName, jsonList);
+      } catch (e) {
+        debugPrint('[LocalStorageService] Erro ao marcar check-in concluído: $e');
+      }
+      return true;
+    });
+  }
+
   /// Obtém o sumário estatístico dos últimos 7 dias para a rotina
   static Future<HabitComplianceSummary> getComplianceSummary(int routineId) async {
     final checkins = await getCheckinsForRoutine(routineId);

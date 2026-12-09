@@ -67,6 +67,8 @@ class HomeHeroCard extends ConsumerWidget {
 
     final item = routine!;
     ref.watch(habitCheckinProvider);
+    final alarmSettings = ref.watch(alarmSettingsProvider);
+    final snoozeMinutes = alarmSettings.snoozeDurationMinutes;
     final isDoneToday = ref.read(habitCheckinProvider.notifier).isCompletedToday(item.id ?? 0);
     final timeFormatted = item.formattedTime;
     final countdown = _getCountdownPill(item);
@@ -207,24 +209,41 @@ class HomeHeroCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 8),
 
-                    // Botão Secundário: Adiar 10m
+                    // Botão Secundário: Adiar (+Xm conforme configuração)
                     Expanded(
                       flex: 4,
                       child: OutlinedButton(
-                        onPressed: () {
+                        onPressed: () async {
                           if (item.id != null) {
-                            NotificationService().snoozeRoutine(
+                            final now = DateTime.now();
+                            final nextOcc = item.nextOccurrence;
+                            final baseTime =
+                                (nextOcc != null && nextOcc.isAfter(now))
+                                    ? nextOcc
+                                    : now;
+                            final newTarget =
+                                baseTime.add(Duration(minutes: snoozeMinutes));
+                            await NotificationService().snoozeRoutine(
                               id: item.id!,
                               title: item.title,
                               body: item.body,
-                              minutes: 10,
+                              minutes: snoozeMinutes,
+                              isAlarm: item.isAlarm,
+                              snoozeCount: 1,
+                              scheduledAt: newTarget,
                             );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('"${item.title}" adiada por 10 minutos.'),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
+                            if (context.mounted) {
+                              final hh = newTarget.hour.toString().padLeft(2, '0');
+                              final mm = newTarget.minute.toString().padLeft(2, '0');
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '"${item.title}" adiada +$snoozeMinutes min (para $hh:$mm).',
+                                  ),
+                                  duration: const Duration(seconds: 3),
+                                ),
+                              );
+                            }
                           }
                         },
                         style: OutlinedButton.styleFrom(
@@ -236,7 +255,7 @@ class HomeHeroCard extends ConsumerWidget {
                           ),
                         ),
                         child: Text(
-                          'Adiar 10m',
+                          'Adiar ${snoozeMinutes}m',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,

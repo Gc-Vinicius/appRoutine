@@ -273,7 +273,7 @@ class DiagnosticScreen extends ConsumerWidget {
                       palette: palette,
                       title: 'Tela Cheia sobre Bloqueio (Android 14+)',
                       desc: 'Permite abrir automaticamente a tela cheia do alarme por cima do bloqueio.',
-                      isGranted: true,
+                      isGranted: perms.hasFullScreenIntent,
                       onRequest: () async {
                         await PermissionService().requestFullScreenIntentPermission();
                         ref.invalidate(permissionsProvider);
@@ -409,7 +409,7 @@ class DiagnosticScreen extends ConsumerWidget {
     return permAsync.when(
       data: (perms) {
         final isAllGranted = perms.isAllGranted;
-        final pendingCount = 3 - perms.grantedCount;
+        final pendingCount = perms.totalCount - perms.grantedCount;
         final badgeBg = isAllGranted
             ? palette.primary
             : warningColor.withValues(alpha: 0.16);
