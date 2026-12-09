@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -10,19 +12,94 @@ import '../../features/routine/domain/routine_model.dart';
 import '../../features/routine/presentation/screens/alarm_ringing_screen.dart';
 import '../../features/routine/data/routine_repository.dart';
 
-/// Serviço responsável por emitir notificações locais nativas com canal de alta prioridade.
-/// O app ponte do smartwatch (Haylou Fun) intercepta estas notificações e as repassa ao pulso via BLE.
+/// Payload JSON estruturado para notificações e ações de alarme/soneca.
+/// Mantém compatibilidade com payloads legados em texto simples.
+class AlarmNotificationPayload {
+  final int routineId;
+  final String title;
+  final String body;
+  final bool isAlarm;
+  final bool isOneShot;
+  final int snoozeCount;
+  final bool isSnooze;
+
+  const AlarmNotificationPayload({
+    required this.routineId,
+    required this.title,
+    this.body = '',
+    this.isAlarm = true,
+    this.isOneShot = false,
+    this.snoozeCount = 0,
+    this.isSnooze = false,
+  });
+
+  String toJsonString() => jsonEncode({
+        'routineId': routineId,
+        'title': title,
+        'body': body,
+        'isAlarm': isAlarm,
+        'isOneShot': isOneShot,
+        'snoozeCount': snoozeCount,
+        'isSnooze': isSnooze,
+      });
+
+  static AlarmNotificationPayload? tryParse(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        final routineId = (decoded['routineId'] as num?)?.toInt();
+        if (routineId == null) return null;
+        return AlarmNotificationPayload(
+          routineId: routineId,
+          title: (decoded['title'] as String?) ?? 'Hora da Rotina!',
+          body: (decoded['body'] as String?) ?? '',
+          isAlarm: (decoded['isAlarm'] as bool?) ?? true,
+          isOneShot: (decoded['isOneShot'] as bool?) ?? false,
+          snoozeCount: (decoded['snoozeCount'] as num?)?.toInt() ?? 0,
+          isSnooze: (decoded['isSnooze'] as bool?) ?? false,
+        );
+      }
+    } catch (_) {
+      // Payload legado em texto simples
+    }
+    return null;
+  }
+}
+
+/// Handler executado em isolate de background quando o usuário toca em ações da notificação
+/// (ex.: "Concluir ✓" ou "Soneca") com o aplicativo fechado ou em segundo plano.
+@pragma('vm:entry-point')
+Future<void> notificationTapBackground(NotificationResponse response) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await NotificationService().handleBackgroundAction(response);
+  } catch (e) {
+    debugPrint('[NotificationService] Erro em notificationTapBackground: $e');
+  }
+}
+
+/// Serviço responsável por emitir e agendar notificações locais nativas com motor único.
+/// O app ponte do smartwatch (Haylou Fun) intercepta as notificações de lembrete via BLE.
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal();
 
-  final FlutterLocalNotificationsPlugin _notificationsPlugin = FlutterLocalNotificationsPlugin();
+  static const int _snoozeIdOffset = 500000;
+  static const int _maxPeriodicSlots = 48;
+  static const int _flagInsistent = 4; // android.app.Notification.FLAG_INSISTENT
+
+  final FlutterLocalNotificationsPlugin _notificationsPlugin =
+      FlutterLocalNotificationsPlugin();
   bool _isInitialized = false;
   static bool isAlarmScreenOpen = false;
 
   AndroidFlutterLocalNotificationsPlugin? get androidPlugin =>
-      _notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      _notificationsPlugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  static int snoozeNotificationId(int routineId) => _snoozeIdOffset + routineId;
 
   Future<void> initialize() async {
     if (_isInitialized) return;
@@ -44,6 +121,7 @@ class NotificationService {
     await _notificationsPlugin.initialize(
       initSettings,
       onDidReceiveNotificationResponse: _handleNotificationResponse,
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
 
     await _createHighPriorityChannel();
@@ -55,14 +133,17 @@ class NotificationService {
 
   Future<void> _checkLaunchNotificationDetails() async {
     try {
-      final launchDetails = await _notificationsPlugin.getNotificationAppLaunchDetails();
+      final launchDetails =
+          await _notificationsPlugin.getNotificationAppLaunchDetails();
       if (launchDetails != null &&
           launchDetails.didNotificationLaunchApp &&
           launchDetails.notificationResponse != null) {
         // Aguarda a montagem do appNavigatorKey na árvore de widgets
         for (int i = 0; i < 15; i++) {
           if (appNavigatorKey.currentState != null) {
-            await _handleNotificationResponse(launchDetails.notificationResponse!);
+            await _handleNotificationResponse(
+              launchDetails.notificationResponse!,
+            );
             break;
           }
           await Future.delayed(const Duration(milliseconds: 150));
@@ -73,57 +154,117 @@ class NotificationService {
     }
   }
 
-  Future<void> _handleNotificationResponse(NotificationResponse response) async {
-    if (response.actionId == 'action_done') {
-      final routines = await LocalStorageService.loadRoutines();
-      final respId = response.id;
-      if (routines != null && respId != null) {
-        final target = routines.cast<RoutineModel?>().firstWhere(
-          (r) =>
-              r?.id == respId ||
-              (r != null &&
-                  (respId ~/ 10 == r.id ||
-                      respId ~/ 100 == r.id)),
-          orElse: () => null,
-        );
-        final targetId = target?.id;
-        if (targetId != null) {
-          await LocalStorageService.toggleCheckinToday(targetId);
-          if (target != null && target.isOneShot) {
-            await LocalRoutineRepository().deleteRoutine(targetId);
-          }
-        }
+  /// Resolve a rotina real a partir do payload JSON estruturado ou, em fallback, do ID.
+  Future<RoutineModel?> _resolveRoutine({
+    int? notificationId,
+    AlarmNotificationPayload? parsedPayload,
+  }) async {
+    final routines = await LocalStorageService.loadRoutines();
+    if (routines == null || routines.isEmpty) return null;
+
+    if (parsedPayload != null) {
+      for (final r in routines) {
+        if (r.id == parsedPayload.routineId) return r;
       }
-    } else if (response.actionId == 'action_snooze' || response.actionId == 'action_snooze_10') {
-      final id = response.id ?? 9999;
-      final title = response.payload ?? 'Lembrete em Soneca';
-      final settings = await LocalStorageService.loadAlarmSettings();
-      await snoozeRoutine(
-        id: id,
-        title: title,
-        body: 'Soneca ativada (+${settings.snoozeDurationMinutes} minutos)',
-        minutes: settings.snoozeDurationMinutes,
-      );
-    } else {
-      // Usuário tocou na notificação principal ou SO disparou o fullScreenIntent
-      if (response.id != null) {
-        final routines = await LocalStorageService.loadRoutines();
-        if (routines != null) {
-          final target = routines.cast<RoutineModel?>().firstWhere(
-            (r) =>
-                r?.id == response.id ||
-                (r != null &&
-                    (response.id! ~/ 10 == r.id ||
-                        response.id! ~/ 100 == r.id)),
-            orElse: () => null,
-          );
-          if (target != null && target.isOneShot && target.id != null) {
-            await LocalRoutineRepository().deleteRoutine(target.id!);
-          }
-        }
-      }
-      await openAlarmScreenForId(response.id, payload: response.payload);
     }
+
+    if (notificationId != null) {
+      for (final r in routines) {
+        if (r.id == notificationId) return r;
+      }
+      if (notificationId >= _snoozeIdOffset) {
+        final baseId = notificationId - _snoozeIdOffset;
+        for (final r in routines) {
+          if (r.id == baseId) return r;
+        }
+      }
+      for (final r in routines) {
+        if (r.id != null &&
+            (notificationId ~/ 10 == r.id || notificationId ~/ 100 == r.id)) {
+          return r;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /// Processa ações de notificação ("Concluir ✓" e "Soneca") sem depender da UI (background isolate).
+  Future<void> handleBackgroundAction(NotificationResponse response) async {
+    await initialize();
+    final parsed = AlarmNotificationPayload.tryParse(response.payload);
+
+    if (response.actionId == 'action_done') {
+      final target = await _resolveRoutine(
+        notificationId: response.id,
+        parsedPayload: parsed,
+      );
+      final targetId = target?.id ?? parsed?.routineId;
+      if (targetId != null) {
+        await LocalStorageService.markCheckinCompletedToday(targetId);
+        if ((target?.isOneShot ?? parsed?.isOneShot ?? false)) {
+          await LocalRoutineRepository().deleteRoutine(targetId);
+        }
+      }
+      if (response.id != null) {
+        await cancelActiveNotification(response.id);
+      }
+    } else if (response.actionId == 'action_snooze' ||
+        response.actionId == 'action_snooze_10') {
+      final target = await _resolveRoutine(
+        notificationId: response.id,
+        parsedPayload: parsed,
+      );
+      final settings = await LocalStorageService.loadAlarmSettings();
+      final currentSnoozeCount = parsed?.snoozeCount ?? 0;
+      if (currentSnoozeCount >= settings.maxSnoozeCount) return;
+
+      final routineId = target?.id ?? parsed?.routineId ?? response.id ?? 9999;
+      final title = target?.title ?? parsed?.title ?? response.payload ?? 'Alarme em Soneca';
+      final body = target?.body ??
+          (parsed != null && parsed.body.isNotEmpty
+              ? parsed.body
+              : 'Soneca ativada (+${settings.snoozeDurationMinutes} min)');
+      final isAlarm = target?.isAlarm ?? parsed?.isAlarm ?? true;
+
+      await snoozeRoutine(
+        id: routineId,
+        title: title,
+        body: body,
+        minutes: settings.snoozeDurationMinutes,
+        isAlarm: isAlarm,
+        snoozeCount: currentSnoozeCount + 1,
+      );
+      if (response.id != null) {
+        await cancelActiveNotification(response.id);
+      }
+    }
+  }
+
+  Future<void> _handleNotificationResponse(NotificationResponse response) async {
+    if (response.actionId == 'action_done' ||
+        response.actionId == 'action_snooze' ||
+        response.actionId == 'action_snooze_10') {
+      await handleBackgroundAction(response);
+      return;
+    }
+
+    // Usuário tocou na notificação principal ou SO disparou o fullScreenIntent
+    final parsed = AlarmNotificationPayload.tryParse(response.payload);
+    final target = await _resolveRoutine(
+      notificationId: response.id,
+      parsedPayload: parsed,
+    );
+
+    if (target != null && target.isOneShot && !target.isAlarm && target.id != null) {
+      await LocalRoutineRepository().deleteRoutine(target.id!);
+    }
+
+    await openAlarmScreenForId(
+      response.id,
+      payload: response.payload,
+      explicitRoutine: target,
+    );
   }
 
   /// Abre a tela imersiva de alarme tocando caso seja um alarme e ainda não esteja aberta
@@ -131,51 +272,61 @@ class NotificationService {
     int? notificationId, {
     String? payload,
     RoutineModel? explicitRoutine,
+    int? snoozeCountOverride,
   }) async {
     if (isAlarmScreenOpen) return;
 
     final nav = appNavigatorKey.currentState;
     if (nav == null) return;
 
+    final parsed = AlarmNotificationPayload.tryParse(payload);
+    final int snoozeCount = snoozeCountOverride ?? parsed?.snoozeCount ?? 0;
+
     RoutineModel? target = explicitRoutine;
-    if (target == null) {
-      final routines = await LocalStorageService.loadRoutines();
-      if (routines != null && notificationId != null) {
-        try {
-          target = routines.firstWhere(
-            (r) =>
-                r.id == notificationId ||
-                (r.id != null &&
-                    (notificationId ~/ 10 == r.id ||
-                        notificationId ~/ 100 == r.id)),
-          );
-        } catch (_) {}
-      }
-      target ??= RoutineModel(
-        id: notificationId ?? 9999,
-        title: payload ?? 'Hora da Rotina!',
-        body: 'Alarme disparado no seu celular e relógio.',
-        type: RoutineType.recurring,
-        category: RoutineCategory.general,
-        hour: DateTime.now().hour,
-        minute: DateTime.now().minute,
-        isAlarm: true,
-        isActive: true,
-        createdAt: DateTime.now(),
-      );
-    }
+    target ??= await _resolveRoutine(
+      notificationId: notificationId,
+      parsedPayload: parsed,
+    );
+
+    target ??= RoutineModel(
+      id: parsed?.routineId ?? notificationId ?? 9999,
+      title: parsed?.title ?? payload ?? 'Hora da Rotina!',
+      body: (parsed != null && parsed.body.isNotEmpty)
+          ? parsed.body
+          : 'Alarme disparado no seu celular.',
+      type: RoutineType.recurring,
+      category: RoutineCategory.general,
+      hour: DateTime.now().hour,
+      minute: DateTime.now().minute,
+      isAlarm: parsed?.isAlarm ?? true,
+      isOneShot: parsed?.isOneShot ?? false,
+      isActive: true,
+      createdAt: DateTime.now(),
+    );
 
     // Somente alarmes abrem a tela cheia de despertar. Lembretes apenas abrem o app.
     if (target.isAlarm) {
       isAlarmScreenOpen = true;
       nav.push(
         MaterialPageRoute(
-          builder: (_) => AlarmRingingScreen(routine: target!),
+          builder: (_) => AlarmRingingScreen(
+            routine: target!,
+            snoozeCount: snoozeCount,
+            notificationId: notificationId,
+          ),
         ),
       ).then((_) {
         isAlarmScreenOpen = false;
       });
     }
+  }
+
+  /// Cancela uma notificação ativa específica na bandeja do sistema
+  Future<void> cancelActiveNotification(int? notificationId) async {
+    if (notificationId == null) return;
+    try {
+      await _notificationsPlugin.cancel(notificationId);
+    } catch (_) {}
   }
 
   /// Checa se o sistema operacional autorizou agendamento de alarmes exatos
@@ -230,7 +381,7 @@ class NotificationService {
     return false;
   }
 
-  /// Cria os canais nativos: Alarmes (máxima prioridade com tela cheia) e Lembretes (discreto para smartwatch)
+  /// Cria os canais nativos: Alarmes v2 (USAGE_ALARM + máxima prioridade) e Lembretes (discreto para smartwatch)
   Future<void> _createHighPriorityChannel() async {
     const alarmChannel = AndroidNotificationChannel(
       AppConstants.alarmChannelId,
@@ -238,6 +389,7 @@ class NotificationService {
       description: AppConstants.alarmChannelDescription,
       importance: Importance.max,
       playSound: true,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
       enableVibration: true,
       showBadge: true,
     );
@@ -280,29 +432,30 @@ class NotificationService {
           AppConstants.alarmChannelName,
           channelDescription: AppConstants.alarmChannelDescription,
           importance: Importance.max,
-          priority: Priority.high,
+          priority: Priority.max,
           playSound: true,
+          audioAttributesUsage: AudioAttributesUsage.alarm,
+          additionalFlags: Int32List.fromList(<int>[_flagInsistent]),
           enableVibration: true,
           ticker: title,
           category: AndroidNotificationCategory.alarm,
           visibility: NotificationVisibility.public,
           fullScreenIntent: true,
-          actions: allowSnooze
-              ? <AndroidNotificationAction>[
-                  const AndroidNotificationAction(
-                    'action_done',
-                    'Concluir ✓',
-                    showsUserInterface: false,
-                    cancelNotification: true,
-                  ),
-                  AndroidNotificationAction(
-                    'action_snooze',
-                    'Soneca (+${snoozeMinutes}m)',
-                    showsUserInterface: true,
-                    cancelNotification: true,
-                  ),
-                ]
-              : null,
+          actions: <AndroidNotificationAction>[
+            const AndroidNotificationAction(
+              'action_done',
+              'Concluir ✓',
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+            if (allowSnooze)
+              AndroidNotificationAction(
+                'action_snooze',
+                'Soneca (+${snoozeMinutes}m)',
+                showsUserInterface: false,
+                cancelNotification: true,
+              ),
+          ],
         ),
       );
     } else {
@@ -333,29 +486,67 @@ class NotificationService {
     }
   }
 
-  /// Dispara um alarme de soneca (+X minutos)
+  AndroidScheduleMode _resolveScheduleMode({
+    required bool isAlarm,
+    required bool canExact,
+  }) {
+    if (!canExact) return AndroidScheduleMode.inexactAllowWhileIdle;
+    return isAlarm
+        ? AndroidScheduleMode.alarmClock
+        : AndroidScheduleMode.exactAllowWhileIdle;
+  }
+
+  /// Dispara um alarme ou lembrete de soneca (+X minutos ou horário explícito)
   Future<void> snoozeRoutine({
     required int id,
     required String title,
     required String body,
     int minutes = 10,
+    bool isAlarm = true,
+    int snoozeCount = 1,
+    DateTime? scheduledAt,
   }) async {
     await initialize();
+    final settings = await LocalStorageService.loadAlarmSettings();
     final canExact = await canScheduleExact();
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final scheduleMode = _resolveScheduleMode(
+      isAlarm: isAlarm,
+      canExact: canExact,
+    );
 
-    final snoozeTime = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
+    final tz.TZDateTime snoozeTime;
+    if (scheduledAt != null) {
+      snoozeTime = tz.TZDateTime.from(scheduledAt, tz.local);
+    } else {
+      snoozeTime = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
+    }
+
+    final payload = AlarmNotificationPayload(
+      routineId: id,
+      title: title,
+      body: body,
+      isAlarm: isAlarm,
+      snoozeCount: snoozeCount,
+      isSnooze: true,
+    ).toJsonString();
+
+    final allowFurtherSnooze = isAlarm && snoozeCount < settings.maxSnoozeCount;
+
     await _notificationsPlugin.zonedSchedule(
-      id + 500000,
-      '[Soneca] $title',
+      snoozeNotificationId(id),
+      isAlarm ? '[Soneca] $title' : title,
       body,
       snoozeTime,
-      _buildNotificationDetails(title, allowSnooze: false, snoozeMinutes: minutes),
+      _buildNotificationDetails(
+        title,
+        isAlarm: isAlarm,
+        allowSnooze: allowFurtherSnooze,
+        snoozeMinutes: settings.snoozeDurationMinutes,
+      ),
       androidScheduleMode: scheduleMode,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      payload: title,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: payload,
     );
   }
 
@@ -365,9 +556,20 @@ class NotificationService {
     required String title,
     required String body,
     bool isAlarm = true,
+    bool isOneShot = false,
+    int snoozeCount = 0,
   }) async {
     await initialize();
     final settings = await LocalStorageService.loadAlarmSettings();
+    final payload = AlarmNotificationPayload(
+      routineId: id,
+      title: title,
+      body: body,
+      isAlarm: isAlarm,
+      isOneShot: isOneShot,
+      snoozeCount: snoozeCount,
+    ).toJsonString();
+
     await _notificationsPlugin.show(
       id,
       title,
@@ -375,13 +577,14 @@ class NotificationService {
       _buildNotificationDetails(
         title,
         isAlarm: isAlarm,
+        allowSnooze: isAlarm && snoozeCount < settings.maxSnoozeCount,
         snoozeMinutes: settings.snoozeDurationMinutes,
       ),
-      payload: title,
+      payload: payload,
     );
   }
 
-  /// Agenda alarme nativo com exactAllowWhileIdle (ou fallback inexactAllowWhileIdle)
+  /// Agenda alarme/lembrete no motor único (alarmClock para alarmes, respeitando skippedUntil e periódicos reais)
   Future<void> scheduleRoutineNotification(RoutineModel routine) async {
     if (routine.id == null || !routine.isActive) return;
     await initialize();
@@ -395,19 +598,40 @@ class NotificationService {
       allowSnooze: routine.isAlarm,
       snoozeMinutes: settings.snoozeDurationMinutes,
     );
+    final payload = AlarmNotificationPayload(
+      routineId: routine.id!,
+      title: routine.title,
+      body: routine.body,
+      isAlarm: routine.isAlarm,
+      isOneShot: routine.isOneShot,
+      snoozeCount: 0,
+    ).toJsonString();
 
     final canExact = await canScheduleExact();
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final scheduleMode = _resolveScheduleMode(
+      isAlarm: routine.isAlarm,
+      canExact: canExact,
+    );
 
     // Limpar agendamentos anteriores do mesmo ID
     await cancelRoutine(routine.id!);
 
-    try {
+    final tz.TZDateTime? skippedUntilTz =
+        routine.isCurrentlySkipped && routine.skippedUntil != null
+            ? tz.TZDateTime.from(routine.skippedUntil!, tz.local)
+            : null;
+
+    Future<void> scheduleWithMode(AndroidScheduleMode mode) async {
       if (routine.type == RoutineType.punctual) {
-        DateTime target = routine.punctualDate ?? DateTime(now.year, now.month, now.day, routine.hour, routine.minute);
-        target = DateTime(target.year, target.month, target.day, routine.hour, routine.minute);
+        DateTime target = routine.punctualDate ??
+            DateTime(now.year, now.month, now.day, routine.hour, routine.minute);
+        target = DateTime(
+          target.year,
+          target.month,
+          target.day,
+          routine.hour,
+          routine.minute,
+        );
 
         if (target.isAfter(now)) {
           final tzTarget = tz.TZDateTime(
@@ -418,15 +642,19 @@ class NotificationService {
             routine.hour,
             routine.minute,
           );
+          if (skippedUntilTz != null && !tzTarget.isAfter(skippedUntilTz)) {
+            return;
+          }
           await _notificationsPlugin.zonedSchedule(
             routine.id!,
             routine.title,
             routine.body,
             tzTarget,
             details,
-            androidScheduleMode: scheduleMode,
-            uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-            payload: routine.title,
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+            payload: payload,
           );
         }
       } else if (routine.type == RoutineType.recurring) {
@@ -434,7 +662,11 @@ class NotificationService {
 
         for (final weekday in routine.weekdays) {
           final subId = (routine.id! * 10) + weekday;
-          final tzTarget = _nextInstanceOfDay(weekday, routine.hour, routine.minute);
+          tz.TZDateTime tzTarget =
+              _nextInstanceOfDay(weekday, routine.hour, routine.minute);
+          while (skippedUntilTz != null && !tzTarget.isAfter(skippedUntilTz)) {
+            tzTarget = tzTarget.add(const Duration(days: 7));
+          }
 
           await _notificationsPlugin.zonedSchedule(
             subId,
@@ -442,32 +674,44 @@ class NotificationService {
             routine.body,
             tzTarget,
             details,
-            androidScheduleMode: scheduleMode,
-            uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
             matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-            payload: routine.title,
+            payload: payload,
           );
         }
       } else if (routine.type == RoutineType.periodic) {
-        final interval = routine.intervalMinutes ?? 120;
-        final startH = routine.windowStartHour ?? 8;
-        final endH = routine.windowEndHour ?? 20;
-        final stepHours = (interval ~/ 60).clamp(1, 24);
+        final interval =
+            (routine.intervalMinutes != null && routine.intervalMinutes! > 0)
+                ? routine.intervalMinutes!
+                : 120;
+        final startH = (routine.windowStartHour ?? 8).clamp(0, 23);
+        final endH = (routine.windowEndHour ?? 20).clamp(startH, 23);
 
-        int slot = 0;
-        for (int h = startH; h <= endH; h += stepHours) {
-          final subId = (routine.id! * 100) + slot;
-          slot++;
+        tz.TZDateTime slotTime = tz.TZDateTime(
+          tz.local,
+          tzNow.year,
+          tzNow.month,
+          tzNow.day,
+          startH,
+          0,
+        );
+        final tz.TZDateTime endSlot = tz.TZDateTime(
+          tz.local,
+          tzNow.year,
+          tzNow.month,
+          tzNow.day,
+          endH,
+          0,
+        );
 
-          tz.TZDateTime target = tz.TZDateTime(
-            tz.local,
-            tzNow.year,
-            tzNow.month,
-            tzNow.day,
-            h,
-            routine.minute,
-          );
-          if (target.isBefore(tzNow)) {
+        int slotIndex = 0;
+        while (!slotTime.isAfter(endSlot) && slotIndex < _maxPeriodicSlots) {
+          final subId = (routine.id! * 100) + slotIndex;
+          tz.TZDateTime target = slotTime;
+          while (!target.isAfter(tzNow) ||
+              (skippedUntilTz != null && !target.isAfter(skippedUntilTz))) {
             target = target.add(const Duration(days: 1));
           }
 
@@ -477,49 +721,31 @@ class NotificationService {
             routine.body,
             target,
             details,
-            androidScheduleMode: scheduleMode,
-            uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
             matchDateTimeComponents: DateTimeComponents.time,
-            payload: routine.title,
+            payload: payload,
           );
+
+          slotIndex++;
+          slotTime = slotTime.add(Duration(minutes: interval));
         }
       }
+    }
+
+    try {
+      await scheduleWithMode(scheduleMode);
     } catch (e) {
-      debugPrint('[NotificationService] Falha no agendamento: $e. Tentando fallback inexato...');
-      if (canExact) {
+      debugPrint(
+        '[NotificationService] Falha no agendamento ($scheduleMode): $e. Tentando fallback inexato...',
+      );
+      if (scheduleMode != AndroidScheduleMode.inexactAllowWhileIdle) {
         try {
-          if (routine.type == RoutineType.punctual) {
-            final target = routine.punctualDate ?? DateTime(now.year, now.month, now.day, routine.hour, routine.minute);
-            if (target.isAfter(now)) {
-              await _notificationsPlugin.zonedSchedule(
-                routine.id!,
-                routine.title,
-                routine.body,
-                tz.TZDateTime(tz.local, target.year, target.month, target.day, routine.hour, routine.minute),
-                details,
-                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-                uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-                payload: routine.title,
-              );
-            }
-          } else if (routine.type == RoutineType.recurring) {
-            for (final weekday in routine.weekdays) {
-              final subId = (routine.id! * 10) + weekday;
-              final tzTarget = _nextInstanceOfDay(weekday, routine.hour, routine.minute);
-              await _notificationsPlugin.zonedSchedule(
-                subId,
-                routine.title,
-                routine.body,
-                tzTarget,
-                details,
-                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-                uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-                matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-                payload: routine.title,
-              );
-            }
-          }
-        } catch (_) {}
+          await scheduleWithMode(AndroidScheduleMode.inexactAllowWhileIdle);
+        } catch (fallbackErr) {
+          debugPrint('[NotificationService] Fallback inexato falhou: $fallbackErr');
+        }
       }
     }
   }
@@ -535,19 +761,21 @@ class NotificationService {
       minute,
     );
 
-    while (scheduledDate.weekday != targetWeekday || scheduledDate.isBefore(now)) {
+    while (scheduledDate.weekday != targetWeekday ||
+        !scheduledDate.isAfter(now)) {
       scheduledDate = scheduledDate.add(const Duration(days: 1));
     }
     return scheduledDate;
   }
 
-  /// Cancela a rotina e todas as instâncias associadas
+  /// Cancela a rotina, eventual soneca pendente e todas as instâncias associadas
   Future<void> cancelRoutine(int id) async {
     await _notificationsPlugin.cancel(id);
+    await _notificationsPlugin.cancel(snoozeNotificationId(id));
     for (int day = 1; day <= 7; day++) {
       await _notificationsPlugin.cancel((id * 10) + day);
     }
-    for (int slot = 0; slot < 24; slot++) {
+    for (int slot = 0; slot < _maxPeriodicSlots; slot++) {
       await _notificationsPlugin.cancel((id * 100) + slot);
     }
   }
@@ -556,16 +784,20 @@ class NotificationService {
   Future<void> testScheduledNotificationInSeconds({int seconds = 10}) async {
     await initialize();
     final canExact = await canScheduleExact();
-    final scheduleMode = canExact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final scheduleMode = _resolveScheduleMode(isAlarm: true, canExact: canExact);
 
     final targetTime = tz.TZDateTime.now(tz.local).add(Duration(seconds: seconds));
+    final payload = const AlarmNotificationPayload(
+      routineId: 888888,
+      title: 'Teste Agendado (10s)',
+      body: 'O sistema operacional acordou e disparou o alarme!',
+      isAlarm: true,
+    ).toJsonString();
 
     await _notificationsPlugin.zonedSchedule(
       888888,
-      '⏰ Teste Agendado (10s)!',
-      'O sistema operacional acordou e disparou no seu pulso!',
+      'Teste Agendado (10s)',
+      'O sistema operacional acordou e disparou o alarme!',
       targetTime,
       _buildNotificationDetails(
         'Teste Agendado',
@@ -573,17 +805,19 @@ class NotificationService {
         allowSnooze: false,
       ),
       androidScheduleMode: scheduleMode,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      payload: '⏰ Teste Agendado (10s)!',
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: payload,
     );
   }
 
-  /// Dispara notificação de teste imediato para validar no smartwatch Haylou Solar Neo
+  /// Dispara notificação de teste imediato no canal de Lembrete (smartwatch Haylou Solar Neo)
   Future<void> testWatchNotification() async {
     await showNotification(
       id: 99999,
       title: 'Teste: Haylou Solar Neo',
-      body: 'Seu relógio está conectado e pronto para vibrar nos alarmes!',
+      body: 'Seu relogio esta conectado e pronto para vibrar nos lembretes.',
+      isAlarm: false,
     );
   }
 

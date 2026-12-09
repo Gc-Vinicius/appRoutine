@@ -12,12 +12,14 @@ class AlarmRingingScreen extends ConsumerStatefulWidget {
   final RoutineModel routine;
   final int snoozeCount;
   final bool isPreview;
+  final int? notificationId;
 
   const AlarmRingingScreen({
     super.key,
     required this.routine,
     this.snoozeCount = 0,
     this.isPreview = false,
+    this.notificationId,
   });
 
   @override
@@ -34,7 +36,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
 
   Timer? _clockTimer;
   Timer? _crescendoTimer;
-  Timer? _soundVibrateTimer;
+  Timer? _fallbackHapticTimer;
 
   DateTime _currentTime = DateTime.now();
   int _secondsElapsed = 0;
@@ -44,6 +46,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
   double _dragPosition = 0.0;
   bool _isDismissed = false;
   bool _alarmWindowFlagsActive = false;
+  bool _nativeAudioStarted = false;
 
   @override
   void initState() {
@@ -75,14 +78,42 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     });
   }
 
-  void _startAlarmCycle() {
+  Future<void> _startAlarmCycle() async {
     final settings = ref.read(alarmSettingsProvider);
+    final initialVol = settings.crescendoVolume ? 0.05 : 1.0;
 
-    // Pulso tátil e sonoro inicial
-    _triggerSoundAndHaptic();
+    if (mounted) {
+      setState(() {
+        _currentVolumeLevel = initialVol;
+      });
+    }
 
-    if (settings.crescendoVolume) {
-      _currentVolumeLevel = 0.05;
+    // Inicia áudio nativo USAGE_ALARM + vibração contínua no Android
+    try {
+      final started = await _alarmWindowChannel.invokeMethod<bool>(
+        'startAlarmAudio',
+        <String, dynamic>{'initialVolume': initialVol},
+      );
+      _nativeAudioStarted = started ?? false;
+    } catch (_) {
+      _nativeAudioStarted = false;
+    }
+
+    // Fallback háptico caso esteja rodando em plataforma sem canal nativo
+    if (!_nativeAudioStarted) {
+      _triggerFallbackHaptic();
+      _fallbackHapticTimer = Timer.periodic(
+        const Duration(milliseconds: 2500),
+        (_) {
+          if (!mounted || _isDismissed) return;
+          _triggerFallbackHaptic();
+        },
+      );
+    }
+
+    if (settings.crescendoVolume && mounted && !_isDismissed) {
+      final durationSec =
+          settings.crescendoDurationSeconds > 0 ? settings.crescendoDurationSeconds : 30;
       _crescendoTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         if (!mounted || _isDismissed) {
           timer.cancel();
@@ -90,30 +121,32 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
         }
         setState(() {
           _secondsElapsed++;
-          // Aumento gradual até 1.0 (100%) em 30 segundos
-          final progress = (_secondsElapsed / settings.crescendoDurationSeconds).clamp(0.0, 1.0);
+          final progress = (_secondsElapsed / durationSec).clamp(0.0, 1.0);
           _currentVolumeLevel = 0.05 + (0.95 * progress);
         });
 
-        if (_secondsElapsed >= settings.crescendoDurationSeconds) {
+        _updateNativeAlarmVolume(_currentVolumeLevel);
+
+        if (_secondsElapsed >= durationSec) {
           timer.cancel();
         }
       });
-    } else {
-      _currentVolumeLevel = 1.0;
     }
-
-    // Repetição de padrão de toque / vibração a cada 2.5 segundos
-    _soundVibrateTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
-      if (!mounted || _isDismissed) return;
-      _triggerSoundAndHaptic();
-    });
   }
 
-  void _triggerSoundAndHaptic() {
+  Future<void> _updateNativeAlarmVolume(double volume) async {
+    if (!_nativeAudioStarted) return;
+    try {
+      await _alarmWindowChannel.invokeMethod<bool>(
+        'setAlarmVolume',
+        <String, dynamic>{'volume': volume.clamp(0.05, 1.0)},
+      );
+    } catch (_) {}
+  }
+
+  void _triggerFallbackHaptic() {
     try {
       HapticFeedback.heavyImpact();
-      SystemSound.play(SystemSoundType.alert);
     } catch (_) {}
   }
 
@@ -131,14 +164,33 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     _isDismissed = true;
     _clockTimer?.cancel();
     _crescendoTimer?.cancel();
-    _soundVibrateTimer?.cancel();
+    _fallbackHapticTimer?.cancel();
     _pulseController.stop();
     _setAlarmWindowFlags(false);
+    try {
+      _alarmWindowChannel.invokeMethod<void>('stopAlarmAudio');
+    } catch (_) {}
+    _nativeAudioStarted = false;
   }
 
-  void _onDismissConfirmed() {
+  Future<void> _cancelRingingNotification() async {
+    if (widget.isPreview) return;
+    final notifService = NotificationService();
+    if (widget.notificationId != null) {
+      await notifService.cancelActiveNotification(widget.notificationId);
+    }
+    if (widget.routine.id != null) {
+      await notifService.cancelActiveNotification(widget.routine.id);
+      await notifService.cancelActiveNotification(
+        NotificationService.snoozeNotificationId(widget.routine.id!),
+      );
+    }
+  }
+
+  Future<void> _onDismissConfirmed() async {
     if (_isDismissed) return;
     _stopAlarm();
+    await _cancelRingingNotification();
 
     HapticFeedback.vibrate();
 
@@ -156,10 +208,18 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
   Future<void> _onCompleteAndDismiss() async {
     if (_isDismissed) return;
     _stopAlarm();
+    await _cancelRingingNotification();
 
     HapticFeedback.vibrate();
     if (!widget.isPreview && widget.routine.id != null) {
-      await ref.read(habitCheckinProvider.notifier).toggleCheckinToday(widget.routine.id!);
+      await ref
+          .read(habitCheckinProvider.notifier)
+          .markCheckinCompletedToday(widget.routine.id!);
+      if (widget.routine.isOneShot) {
+        await ref
+            .read(routineListProvider.notifier)
+            .deleteRoutine(widget.routine.id!);
+      }
     }
 
     if (mounted) {
@@ -182,6 +242,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
     if (widget.snoozeCount >= settings.maxSnoozeCount) return;
 
     _stopAlarm();
+    await _cancelRingingNotification();
 
     if (widget.isPreview) {
       if (mounted) {
@@ -203,6 +264,8 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
       title: widget.routine.title,
       body: widget.routine.body,
       minutes: settings.snoozeDurationMinutes,
+      isAlarm: widget.routine.isAlarm,
+      snoozeCount: widget.snoozeCount + 1,
     );
 
     if (mounted) {
@@ -210,7 +273,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Soneca ativada (+${settings.snoozeDurationMinutes} min). Próximo disparo em instantes.',
+            'Soneca ${widget.snoozeCount + 1}/${settings.maxSnoozeCount} ativada (+${settings.snoozeDurationMinutes} min).',
           ),
           duration: const Duration(seconds: 4),
         ),

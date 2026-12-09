@@ -244,13 +244,18 @@ class LocalRoutineRepository implements RoutineRepository {
           (r.id == 2 && r.title == 'Beber Água (Meta 2.5L)') ||
           (r.id == 3 && r.title == 'Consulta Odontológica'));
       _isInitialized = true;
-      // Re-agenda alarmes para todas as rotinas ativas
-      for (final routine in _cachedRoutines) {
-        if (routine.isActive && !routine.isCurrentlySkipped) {
-          await _scheduleRoutineAlarm(routine);
-        } else if (routine.id != null) {
-          await _alarmScheduler.cancelAlarm(routine.id!);
-        }
+      await rescheduleAllActiveRoutines();
+    }
+  }
+
+  /// Reagenda todas as rotinas ativas no sistema operacional (ex.: após alterar duração de soneca)
+  Future<void> rescheduleAllActiveRoutines() async {
+    await _ensureInitialized();
+    for (final routine in _cachedRoutines) {
+      if (routine.isActive && !routine.isCurrentlySkipped) {
+        await _scheduleRoutineAlarm(routine);
+      } else if (routine.id != null) {
+        await _alarmScheduler.cancelAlarm(routine.id!);
       }
     }
   }
