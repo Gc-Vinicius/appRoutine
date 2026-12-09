@@ -72,9 +72,10 @@ void main() {
 
     test('AppTheme TimePicker resolves distinct selected contrast in AMOLED', () {
       final theme = AppTheme.buildTheme(AppThemePalette.amoledMonocromatico);
-      final selectedColor = theme.timePickerTheme.dialTextColor?.resolve({
-        WidgetState.selected,
-      });
+      final selectedColor = WidgetStateProperty.resolveAs<Color?>(
+        theme.timePickerTheme.dialTextColor,
+        {WidgetState.selected},
+      );
       final dialHand = theme.timePickerTheme.dialHandColor!;
       expect(selectedColor, isNotNull);
       expect(_contrastRatio(selectedColor!, dialHand), greaterThanOrEqualTo(4.5));
